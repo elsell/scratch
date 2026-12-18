@@ -105,9 +105,13 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 }
 
 /* ---------- TUNE ---------- */
-#v-tune{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto minmax(70px,20%);grid-template-areas:"banner" "stage" "keys" "hist"}
+#v-tune{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto minmax(96px,25%);grid-template-areas:"banner" "stage" "keys" "hist"}
 #v-tune.dbg{grid-template-rows:auto minmax(150px,34%) auto minmax(0,1fr);grid-template-areas:"banner" "stage" "keys" "dgrid"}
 #v-tune .hist{grid-area:hist}
+#v-tune .hist[data-m=curve] .list,#v-tune .hist[data-m=key] #tuneCurveBox{display:none}
+#v-tune .hist .ph{gap:6px}
+.seg.sm>button{min-height:24px;padding:0 7px;font-size:10px}
+#tuneCurve{cursor:pointer;touch-action:manipulation}
 #v-tune.dbg .hist{display:none}
 #v-tune:not(.dbg) .dgrid{display:none}
 .banner{grid-area:banner;display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--prov);color:var(--prov);border-radius:var(--r);font:600 11px/1.2 var(--sans)}
@@ -128,7 +132,10 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .status.s-measure{color:var(--prov);box-shadow:inset 0 -3px 0 var(--prov)}
 .status.s-settled{background:var(--inv);color:var(--invtx)}
 .status.s-prov{background:var(--prov);color:#fff}
-.status.s-ignored{color:var(--tx2)}
+.status.s-ignored{color:var(--tx3)}
+.status.s-follow{color:var(--tx);box-shadow:inset 0 -3px 0 var(--ok)}
+.fchip{display:inline-block;margin:0 0 3px;padding:2px 6px;border:0;border-radius:var(--r);background:var(--inv);color:var(--invtx);font:700 clamp(9px,min(3.4cqh,2.8cqw),13px)/1.2 var(--mono);letter-spacing:.06em;text-transform:uppercase;cursor:pointer;white-space:nowrap}
+.fchip[hidden]{display:none}
 .status.s-off{color:var(--tx3)}
 .read{display:grid;grid-template-columns:auto 1fr;align-items:end;gap:4px 14px;padding:4px 12px 0}
 .note{font:700 clamp(34px,min(27cqh,20cqw),170px)/.9 var(--sans);letter-spacing:-.02em;display:flex;align-items:flex-start}
@@ -366,7 +373,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       </div>
       <div class="read">
         <div class="note dim" id="noteBig"><span id="noteMain">–</span><sup id="noteAcc"></sup><sub id="noteOct"></sub></div>
-        <div class="cents"><div class="big c-mute" id="centsTxt">—</div><div class="sig" id="centsSig"><span class="unit">cents</span></div></div>
+        <div class="cents"><button class="fchip" id="followChip" type="button" hidden aria-label="Stop following this key"></button><div class="big c-mute" id="centsTxt">—</div><div class="sig" id="centsSig"><span class="unit">cents</span></div></div>
       </div>
       <div class="meterbox"><svg id="meter" viewBox="0 0 360 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
       <div class="wavebox" id="tuneWaveBox">
@@ -387,8 +394,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="ph"><span class="lbl">Visit</span><span class="v" id="kbSummary"></span><span class="sp"></span><span class="legend"><span><i style="background:var(--ok)"></i>≤1.5c</span><span><i style="background:var(--warn)"></i>≤5c</span><span><i style="background:var(--bad)"></i>&gt;5c</span></span></div>
     <svg class="kbsvg" id="kb" role="img" aria-label="Keys measured this visit"></svg>
   </div>
-  <div class="pn hist">
-    <div class="ph"><span class="lbl" id="histTitle">Key</span><span class="v" id="histSub"></span><span class="sp"></span><button class="btn sm" id="cardLock">Lock key</button></div>
+  <div class="pn hist" data-m="curve">
+    <div class="ph"><div class="seg sm" id="histMode" role="tablist" aria-label="Panel"><button data-m="curve" role="tab">Curve</button><button data-m="key" role="tab">Key</button></div><span class="lbl" id="histTitle">Key</span><span class="v" id="histSub"></span><span class="sp"></span><button class="btn sm" id="cardLock">Lock key</button></div>
+    <div class="pb" id="tuneCurveBox"><canvas class="fill" id="tuneCurve" aria-label="Tuning curve: each key's latest reading against this piano's target curve. Tap a dot to select its key."></canvas></div>
     <div class="list" id="histList"></div>
   </div>
   <section class="dgrid" id="debugPanel" aria-label="Debug panels">
@@ -1209,7 +1217,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const spreadHz = rate && kB ? rate / kB : 0;
     const spreadCents = spreadHz ? cents(f1 + spreadHz, f1) : 0;
     const score = Math.abs(c) + 1.5 * depth;
-    return { ok: !reasons.length, reasons, note: n, name: noteName(n), freq: f1, k, cents: c, centsSigma, target: T, conf, depth, rate, kB, frac, clean, spreadCents, score, dur: avail / sr, beatDur: Math.max(0, eEnd - e0) / sr, sal: best.sal, rise, early, late, decay, drift, feat, pStrike, hyps: hypFeats, why };
+    return { ok: !reasons.length, reasons, note: n, name: noteName(n), freq: f1, k, fk: pp.f, cents: c, centsSigma, target: T, conf, depth, rate, kB, frac, clean, spreadCents, score, dur: avail / sr, beatDur: Math.max(0, eEnd - e0) / sr, sal: best.sal, rise, early, late, decay, drift, feat, pStrike, hyps: hypFeats, why };
   }
 
 
@@ -1306,7 +1314,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     return full;
   }
 
-  g.ETD = { P, pwFreq, fft, spectrum, pitch, liveFrame, noteName, cents, target, stretchCents, nearestKey, measurePartial, yin, gPow, peakSearch, windowed, beatAnalysis, Detector, analyzeStrike, checkSuggestions, analyzeCheck, synth, SYN, INTERVALS, mlp };
+  g.ETD = { P, pwFreq, Bguess, readPartial, fft, spectrum, pitch, liveFrame, noteName, cents, target, stretchCents, nearestKey, measurePartial, yin, gPow, peakSearch, windowed, beatAnalysis, Detector, analyzeStrike, checkSuggestions, analyzeCheck, synth, SYN, INTERVALS, mlp };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 // Strike/non-strike model: gradient-boosted trees trained on 12,000 piano+noise mixes (see tests/README.md).
@@ -1960,6 +1968,244 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   E.octaveFeatures = FEAT;
 })(typeof window !== 'undefined' ? window : globalThis);
 
+/* Follow mode (Round 6): the tech strikes one key again and again while turning its pin, and wants the number to move
+   with the pin, live, without waiting for the strike classifier.
+   Once a key has been logged it is "followed". For that key only:
+     1. Fast read. A new onset whose spectrum holds the followed key's partials (the measured partial clearly up and
+        rising, a second partial of the key rising too, and no lower note whose harmonic lands on it) is read at about
+        0.35 s from the onset: power-weighted phase slope (E.pwFreq) on the measured partial over onset + 0.1 s to now.
+     2. Refine at 1.0 s: the same estimator over onset + 0.1 s to 1.0 s (or the next strong onset).
+     3. Live track while the note rings: the same estimator on a sliding 0.45 s window, every audio block (about 43 ms),
+        gated by the partial's SNR, frozen for 0.1 s after any onset, with a short exponential smoothing (tau 0.08 s).
+        A sound that is not the followed key never moves it: after an onset that fails the gate, the window starts
+        after that sound if it put energy near the partial, and a jump larger than max(1.5 c, 4 sigma) must be seen on
+        two updates in a row before it is taken (a pin turn is smooth; a knock is not).
+   Readings are given in the same cents as the logged strike: c = c0 + cents(f, fRef), where (fRef, c0) is the logged
+   strike's partial frequency and cents. That is exact for both stretch conventions, which are linear in log f. */
+(function (g) {
+  'use strict';
+  const E = g.ETD;
+  if (!E) return;
+  const cents = (a, b) => 1200 * Math.log2(a / b);
+  const FP = {
+    pAt: 0.1,        // s after the onset before reading (hammer transient)
+    minData: 0.25,   // s of data for the fast read (more for the low bass: 1.6 analysis frames)
+    refine: 1.0,     // s after the onset for the refined reading
+    win: 0.45,       // s, live window
+    minWin: 0.25,    // s, shortest live window
+    freeze: 0.1,     // s after any onset with no live update
+    merge: 0.4,      // s: a weak onset this soon after a read strike is part of it
+    tau: 0.08,       // s, live smoothing
+    gateSnr: 15,     // dB: the measured partial above its local floor, for a strike of the followed key
+    rise: 2,         // dB: the key's partials (summed) up on the 0.28 s before the onset
+    compSnr: 10, compRise: 1.5,  // a second partial of the key present; odd partials rising when the measured one is even
+    subSnr: 12, subRise: 6, subRel: 20, // veto: a partial of a lower note under the followed partial (within 30 dB of it)
+    tol: 25,         // cents: how far the partial may have moved since the last reading (fast read)
+    liveSnr: 12,     // dB: live track needs the partial this far above its floor
+    liveWob: 1.2,    // cents: a live window wobbling more than this (a beat null) holds the number
+    liveDrop: 24,    // dB below the loudest live level since the strike: the number holds from there
+    roughWob: 3.0,  // cents: frame-to-frame frequency swinging this much about a line makes a reading rough: not shown (shown readings carry it in sigma)
+    wobSig: 1.0,    // a fast reading's sigma grows by this times its wobble (beating unisons read less surely in 0.3 s)
+    jump: 1.5, jumpSig: 4, confirm: 2,
+    noiseRise: 1.5,  // dB at the partial in the 0.1 s after a non-matching onset: the window restarts after it
+    noiseHold: 0.3,  // s after such an onset where the live window may start
+  };
+  const lvl = (seg, sr, f) => 10 * Math.log10(E.gPow(seg, sr, f) + 1e-30) - 20 * Math.log10(seg.length);
+  // How far the partial's level dips below a straight line (in dB) across 4 quarters of x: a beat null makes a dip,
+  // a smooth decay or a pin turn does not. Readings across a deep null are rough (the phase slope swings there).
+  function notch(x, sr, f) {
+    const q = Math.floor(x.length / 4); if (q < 256) return 0;
+    const v = []; for (let i = 0; i < 4; i++) { const seg = E.windowed(x, i * q, q); v.push(lvl(seg, sr, f)); }
+    const a = (v[3] - v[0]) / 3; let worst = 0; for (let i = 1; i < 3; i++) worst = Math.max(worst, (v[0] + a * i) - v[i]);
+    return worst;
+  }
+  // E.pwFreq plus the wobble: weighted RMS (cents) of the frame-to-frame frequency about a straight line. A pin turn
+  // moves the frequency along a line; a beat null swings it up and down, so a large wobble marks a rough reading.
+  function pwStat(x, sr, f, f0) {
+    const r = E.pwFreq(x, sr, 0, x.length, f, f0); if (!r) return null;
+    const L = Math.max(256, Math.round(Math.min(0.25, Math.max(0.045, 6 / f0)) * sr)), H = Math.max(32, L >> 2);
+    const w = E.hannL || (E.hannL = {}); let win = w[L]; if (!win) { win = w[L] = new Float64Array(L); for (let i = 0; i < L; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * (i + 0.5) / L); }
+    const om = 2 * Math.PI * r.f / sr, zr = [], zi = [];
+    for (let a = 0; a + L <= x.length; a += H) { let re = 0, im = 0; for (let i = 0; i < L; i++) { const v = x[a + i] * win[i], ph = om * i; re += v * Math.cos(ph); im -= v * Math.sin(ph); } zr.push(re); zi.push(im); }
+    const M = zr.length - 1; if (M < 3) { r.wob = 0; return r; }
+    const toC = 1200 / Math.LN2 * (sr / (2 * Math.PI * H)) / r.f, rot = om * H;
+    let W = 0, Sx = 0, Sy = 0, Sxx = 0, Sxy = 0; const d = [], wt = [];
+    for (let m = 0; m < M; m++) {
+      const re = zr[m + 1] * zr[m] + zi[m + 1] * zi[m], im = zi[m + 1] * zr[m] - zr[m + 1] * zi[m];
+      let ph = Math.atan2(im, re) - rot; ph -= 2 * Math.PI * Math.round(ph / (2 * Math.PI));
+      const y = ph * toC, ww = Math.sqrt(re * re + im * im); d.push(y); wt.push(ww);
+      W += ww; Sx += ww * m; Sy += ww * y; Sxx += ww * m * m; Sxy += ww * m * y;
+    }
+    const den = W * Sxx - Sx * Sx, b = den > 0 ? (W * Sxy - Sx * Sy) / den : 0, a = (Sy - b * Sx) / W;
+    let e = 0; for (let m = 0; m < M; m++) { const u = d[m] - (a + b * m); e += wt[m] * u * u; }
+    r.wob = Math.sqrt(e / W);
+    return r;
+  }
+  class Follower {
+    constructor(sr, det, cb) { this.sr = sr; this.det = det; this.cb = cb; this.t = null; this.ons = []; }
+    // t: { note, k, fk (Hz, the logged strike's partial), c0 (its cents), B, on (its onset, absolute sample) }
+    set(t) {
+      const B = t.B || E.Bguess(t.note), r = j => j * Math.sqrt(1 + B * j * j);
+      const same = this.t && this.t.note === t.note && this.t.k === t.k;
+      this.t = Object.assign({}, t, { B, T0: t.fk / r(t.k), fRef: t.fk, ratio: r });
+      if (!same) { this.f = t.fk; this.val = null; this.winStart = -1; this.pend = 0; this.lastLive = -1e9; this.strike = null; }
+      // the strike that set the key is still ringing: track it from there (t.on: its onset, absolute sample index)
+      if (t.on != null && (!same || this.winStart < t.on)) { this.winStart = t.on + Math.round(FP.pAt * this.sr); this.val = t.c0; this.lastLive = this.det.pos; }
+      else if (!this.f) this.f = t.fk;
+    }
+    // re-reference to a newer logged reading of the same key and partial (no jump: same estimator, same partial)
+    reref(fk, c0) { if (this.t) { this.t.fRef = fk; this.t.c0 = c0; } }
+    clear() { this.t = null; this.val = null; this.strike = null; this.ons = []; }
+    partial(j) { const t = this.t; return t.T0 * t.ratio(j) * (this.f / t.fk); } // key's partial j, scaled by the tracked pitch
+    floor(seg, f) {
+      const T = this.t.T0, a = [f - 0.4 * T, f - 0.6 * T, f + 0.4 * T, f + 0.6 * T].filter(v => v > 20).map(v => lvl(seg, this.sr, v)).sort((p, q) => p - q);
+      return a.length >= 2 ? (a[0] + a[1]) / 2 : a.length ? a[0] : -200;
+    }
+    onset(at, flux) {
+      if (!this.t) return;
+      const strong = !(flux < (E.P.endFlux || 0));
+      this.lastOn = at;
+      // the detector reports an onset a little after it starts: live values read since then took in the new sound,
+      // so the number goes back to what it was just before the onset
+      const H = this.hist || [];
+      if (H.length && H[H.length - 1].pos > at) {
+        while (H.length && H[H.length - 1].pos > at) H.pop();
+        if (H.length && this.val != null && H[H.length - 1].val !== this.val) {
+          this.val = H[H.length - 1].val;
+          if (this.cb) this.cb({ kind: 'live', note: this.t.note, k: this.t.k, cents: this.val, restore: true, pos: this.det.pos });
+        }
+      }
+      // a strong onset cancels any earlier strike's pending reads (that strike's segment ends here)
+      if (strong) for (const o of this.ons) if (!o.done) o.cut = at;
+      this.ons.push({ at, flux, strong, done: false, checked: false, fastAt: 0 });
+      if (this.ons.length > 8) this.ons.shift();
+    }
+    // the gate: does the sound that started at o carry the followed key? returns {ok, why, pk}
+    gate(o, now) {
+      const sr = this.sr, t = this.t, i0 = o + Math.round(FP.pAt * sr), x = this.det.get(i0, now);
+      const pre = this.det.get(o - Math.round(0.3 * sr), o - Math.round(0.02 * sr));
+      const sA = E.windowed(x, 0, x.length), sP = E.windowed(pre, 0, pre.length);
+      const fk = this.f, pk = E.peakSearch(sA, sr, fk, FP.tol), lk = lvl(sA, sr, pk.f);
+      const snr = lk - this.floor(sA, pk.f);
+      if (!(snr >= FP.gateSnr)) return { ok: false, why: 'partial ' + snr.toFixed(0) + ' dB' };
+      // the key's partials up to 6 kHz, summed: a strike of this key raises them together (one partial alone can fall
+      // while the strings beat, so it is the sum that counts)
+      let pa = 0, pp = 0, oa = 0, op = 0, comp = 0, meas = 0;
+      for (let j = 1; j <= 8; j++) {
+        const fj = j === t.k ? pk.f : this.partial(j); if (fj > Math.min(6000, 0.45 * sr) || fj < 25) continue;
+        const q = j === t.k ? pk : E.peakSearch(sA, sr, fj, 30), la = lvl(sA, sr, q.f), lp = lvl(sP, sr, q.f), sj = la - this.floor(sA, q.f);
+        if (sj < 6) continue;
+        pa += Math.pow(10, la / 10); pp += Math.pow(10, lp / 10);
+        if (j !== t.k) { meas++; if (sj >= FP.compSnr) comp++; }
+        if (j % 2 === 1) { oa += Math.pow(10, la / 10); op += Math.pow(10, lp / 10); }
+      }
+      const rise = 10 * Math.log10(pa / (pp + 1e-30));
+      if (!(rise >= FP.rise)) return { ok: false, why: 'partials not rising (' + rise.toFixed(1) + ' dB)' };
+      if (t.k % 2 === 0 && !(oa > 0 && 10 * Math.log10(oa / (op + 1e-30)) >= FP.compRise)) return { ok: false, why: 'odd partials of ' + E.noteName(t.note) + ' not rising (a note an octave up?)' };
+      const above = this.partial(t.k === 1 ? 2 : 1) > Math.min(6000, 0.45 * sr);
+      if (!comp && !above) return { ok: false, why: 'no second partial of ' + E.noteName(t.note) };
+      for (const m of [2, 3]) for (let j = 1; j < m * t.k; j++) {
+        if (j % m === 0) continue;
+        const f = fk * j / (m * t.k); if (f < 40) continue;
+        let own = false; for (let i = 1; i < t.k + 2; i++) if (Math.abs(f - this.partial(i)) < Math.max(8 * sr / sA.length, 0.15 * t.T0)) own = true;
+        if (own) continue; // too close to one of the key's own partials to tell apart
+        const q = E.peakSearch(sA, sr, f, 40);
+        if (Math.abs(cents(q.f, f)) > 36) continue; // the search ran to its edge: a neighbour's skirt, not a peak
+        const lq = lvl(sA, sr, q.f), s = lq - this.floor(sA, q.f), rr = lq - lvl(sP, sr, q.f);
+        if (s >= FP.subSnr && rr >= FP.subRise && lq >= lk - FP.subRel) { return { ok: false, why: 'a lower note (' + Math.round(q.f) + ' Hz) under the partial' }; }
+      }
+      return { ok: true, pk, snr, rise };
+    }
+    emit(kind, o, f, pw, extra) {
+      const t = this.t, c = t.c0 + cents(f, t.fRef), sigma = pw ? Math.hypot(1.25 * Math.abs(cents(pw.fa, pw.fb)) / 2, 0.1, kind === 'live' ? 0 : FP.wobSig * (pw.wob || 0)) : null;
+      if (this.cb) this.cb(Object.assign({ kind, note: t.note, k: t.k, cents: c, sigma, f, onset: o, pos: this.det.pos, wob: pw && pw.wob }, extra || {}));
+      return c;
+    }
+    lowData() { const L = Math.min(0.25, Math.max(0.045, 6 / this.t.T0)); return Math.max(FP.minData, 1.6 * L); }
+    // call after each block pushed into the detector
+    step() {
+      const t = this.t; if (!t) return;
+      const sr = this.sr, now = this.det.pos;
+      // strikes and other onsets
+      for (const o of this.ons) {
+        if (o.done) continue;
+        // a weak onset within 0.4 s of a strike that was read belongs to that strike (a bounce, the soundboard)
+        if (!o.strong && this.strike && o.at > this.strike.at && o.at - this.strike.at < Math.round(FP.merge * sr)) { o.done = true; continue; }
+        const end = o.cut != null ? o.cut - Math.round(0.02 * sr) : Infinity;
+        // 0.1 s after a non-matching sound: did it put energy at the partial? (decided before the gate so the live
+        // track never reads through it)
+        if (!o.checked && now >= o.at + Math.round(FP.freeze * sr)) {
+          o.checked = true;
+          const a = this.det.get(o.at, o.at + Math.round(0.1 * sr)), b = this.det.get(o.at - Math.round(0.12 * sr), o.at - Math.round(0.02 * sr));
+          const sa = E.windowed(a, 0, a.length), sb = E.windowed(b, 0, b.length);
+          o.hit = lvl(sa, sr, this.f) - lvl(sb, sr, this.f) >= FP.noiseRise;
+          if (o.hit) o.hold = true; // hold the live track until the gate decides
+        }
+        const tf = o.at + Math.round((FP.pAt + this.lowData()) * sr);
+        if (!o.fast && now >= tf) {
+          if (end < tf) { o.done = true; o.hold = false; continue; } // cut short by the next strike
+          const gt = this.gate(o.at, Math.min(now, end));
+          o.fast = true; o.hold = false;
+          if (!gt.ok) {
+            o.done = true; o.why = gt.why;
+            if (o.hit) this.winStart = Math.max(this.winStart, o.at + Math.round(FP.noiseHold * sr));
+            if (this.cb) this.cb({ kind: 'skip', note: t.note, onset: o.at, why: gt.why });
+            continue;
+          }
+          const i0 = o.at + Math.round(FP.pAt * sr), i1 = Math.min(now, end), x = this.det.get(i0, i1);
+          const pw = pwStat(x, sr, gt.pk.f, t.T0);
+          if (!pw || Math.abs(cents(pw.f, gt.pk.f)) > 30) { o.done = true; continue; }
+          this.winStart = i0; this.pend = 0; o.matched = true; this.strike = o;
+          const sg = Math.hypot(1.25 * Math.abs(cents(pw.fa, pw.fb)) / 2, 0.1, FP.wobSig * pw.wob);
+          if (pw.wob > FP.roughWob) { // strings beating through a null: wait for the live track
+            if (this.cb) this.cb({ kind: 'rough', note: t.note, onset: o.at, sigma: sg, wob: pw.wob, cents: t.c0 + cents(pw.f, t.fk), lat: (now - o.at) / sr });
+            this.lastLive = now; continue;
+          }
+          this.f = pw.f;
+          this.val = this.emit('fast', o.at, pw.f, pw, { lat: (now - o.at) / sr, snr: gt.snr }); this.peakLv = -1e9; (this.hist || (this.hist = [])).push({ pos: now, val: this.val });
+          this.lastLive = now;
+        }
+        if (o.matched && !o.refined && (now >= o.at + Math.round(FP.refine * sr) || end <= now)) {
+          o.refined = true; o.done = true;
+          const i0 = o.at + Math.round(FP.pAt * sr), i1 = Math.min(now, end, o.at + Math.round(FP.refine * sr)), x = this.det.get(i0, i1);
+          const pw = pwStat(x, sr, this.f, t.T0);
+          if (pw && Math.abs(cents(pw.f, this.f)) < 30) {
+            if (!(pw.wob > FP.roughWob)) this.emit('refine', o.at, pw.f, pw, { lat: (now - o.at) / sr });
+          }
+        }
+      }
+      this.ons = this.ons.filter(o => !o.done || now - o.at < 3 * sr);
+      // live track
+      if (this.ons.some(o => o.hold)) return;
+      if (this.lastOn != null && now < this.lastOn + Math.round(FP.freeze * sr)) return;
+      if (this.winStart < 0) return; // nothing read yet
+      const ws = Math.max(this.winStart, now - Math.round(FP.win * sr)), n = now - ws;
+      if (n < Math.round(Math.max(FP.minWin, this.lowData()) * sr)) return;
+      const x = this.det.get(ws, now), seg = E.windowed(x, 0, x.length);
+      const lv = lvl(seg, sr, this.f), snr = lv - this.floor(seg, this.f);
+      if (!(snr >= FP.liveSnr)) { this.ringing = false; return; }
+      // late in the ring (this far below the loudest live level since the strike) the strings' slow decay and the
+      // beating pull the reading about: hold the number
+      if (!(this.peakLv > lv)) this.peakLv = lv;
+      if (lv < this.peakLv - FP.liveDrop) { this.ringing = true; return; }
+      this.ringing = true;
+      const pw = pwStat(x, sr, this.f, t.T0);
+      if (!pw || Math.abs(cents(pw.f, this.f)) > 30) return;
+      const c = t.c0 + cents(pw.f, t.fRef), sig = Math.hypot(1.25 * Math.abs(cents(pw.fa, pw.fb)) / 2, 0.1);
+      if (pw.wob > FP.liveWob) { this.rough = now; return; } // beat null: hold the number
+      this.rough = 0;
+      if (this.val != null && Math.abs(c - this.val) > Math.max(FP.jump, FP.jumpSig * sig)) { if (++this.pend < FP.confirm) return; }
+      this.pend = 0;
+      const dt = (now - this.lastLive) / sr, a = this.val == null || dt > 1 ? 1 : 1 - Math.exp(-dt / FP.tau);
+      this.val = this.val == null ? c : this.val + a * (c - this.val);
+      this.lastLive = now; this.f = pw.f;
+      (this.hist || (this.hist = [])).push({ pos: now, val: this.val }); if (this.hist.length > 40) this.hist.shift();
+      if (this.cb) this.cb({ kind: 'live', note: t.note, k: t.k, cents: this.val, raw: c, sigma: sig, wob: pw.wob, snr, f: pw.f, pos: now, win: n / sr });
+    }
+  }
+  E.Follower = Follower; E.FP = FP;
+})(typeof window !== 'undefined' ? window : globalThis);
+
 </script>
 <script>
 /* Piano tuner prototype: user interface. Uses window.ETD from engine.js and ETD.inharm from inharm.js. */
@@ -1982,7 +2228,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     checkOff: 2,
     hints: true,
     debug: false,
-    octNote: 37, octOff: 1, kMode: 'both', testBar: true,
+    octNote: 37, octOff: 1, kMode: 'both', testBar: true, histMode: 'curve',
     demo: { note: 49, strings: 3, off: 8, spread: 3 },
   };
   // RT: runtime objects (audio graph, loaded data). Not serialised.
@@ -2096,11 +2342,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         if (typeof o.hints === 'boolean') S.hints = o.hints;
         if (typeof o.testBar === 'boolean') S.testBar = o.testBar;
         if (typeof o.debug === 'boolean') S.debug = o.debug;
+        if (o.histMode === 'key' || o.histMode === 'curve') S.histMode = o.histMode;
       }
     } catch (e) { /* storage blocked */ }
   }
   function saveSettings() {
-    try { localStorage.setItem(SKEY, JSON.stringify({ a4: S.a4, stretch: S.stretch, theme: S.theme, pianoId: S.pianoId, hints: S.hints, debug: S.debug, testBar: S.testBar })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(SKEY, JSON.stringify({ a4: S.a4, stretch: S.stretch, theme: S.theme, pianoId: S.pianoId, hints: S.hints, debug: S.debug, testBar: S.testBar, histMode: S.histMode })); } catch (e) { /* ignore */ }
   }
 
   /* ---------------- Storage (IndexedDB, falls back to memory) ---------------- */
@@ -2393,7 +2640,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     RT.bp.type = 'bandpass'; RT.bp.Q.value = 30; RT.bp.frequency.value = 440;
     RT.an2 = ctx.createAnalyser(); RT.an2.fftSize = 4096; RT.f2buf = new Float32Array(RT.an2.fftSize);
     RT.inNode.connect(RT.bp); RT.bp.connect(RT.an2);
-    RT.sp = ctx.createScriptProcessor(4096, 1, 1);
+    RT.sp = ctx.createScriptProcessor(2048, 1, 1); // 43 ms blocks: follow mode updates once per block
     RT.sink = ctx.createGain();
     RT.sink.gain.value = 0;
     RT.inNode.connect(RT.sp);
@@ -2404,11 +2651,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     waveInit(ctx.sampleRate);
     E.P.early = 1.0; RT.early = new Map();   // first look at 1.0 s settles a clear strike; the full segment only updates the unison
     RT.det.onOnset = onOnset;
+    RT.fol = E.Follower ? new E.Follower(ctx.sampleRate, RT.det, ev => safe(() => onFollow(ev), 'follow')) : null;
     RT.det.onFrame = (f, thr) => { const i = RT.fluxPos++ % RT.flux.length; RT.flux[i] = f; RT.thr[i] = thr; };
     RT.sp.onaudioprocess = ev => {
       const ch = ev.inputBuffer.getChannelData(0);
       try { RT.det.push(ch); } catch (e) { console.error('detector', e); }
+      try { if (RT.fol && RT.follow && S.tab === 'tune' && !isSuppressed()) RT.fol.step(); } catch (e) { console.error('follow', e); }
       try { waveIn(ch); } catch (e) { /* display only */ }
+      try { measCheck(); } catch (e) { /* display only */ }
     };
     setInterval(liveTick, 100);
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -2422,9 +2672,27 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (RT.onsetMarks.length > 30) RT.onsetMarks.shift();
     if (isSuppressed()) { RT.lastOnsetSuppressed = true; return; }
     RT.lastOnsetSuppressed = false;
+    if (RT.fol && RT.follow && S.tab === 'tune') RT.fol.onset(pk.at, pk.flux);
     RT.liveUntil = performance.now() + 3500;
     RT.live.cand = 0; RT.live.count = 0;
-    if (!pk || !(pk.flux < (E.P.endFlux || 0))) RT.measAt = performance.now(); // only a strong onset shows Measuring
+    // only a strong onset can show Measuring, and only once it proves to be a sustained rise (measCheck, 0.12 s)
+    if (!pk || !(pk.flux < (E.P.endFlux || 0))) {
+      const pre = pk && pk.at != null ? dbRms(RT.det.get(pk.at - Math.round(0.12 * RT.ctx.sampleRate), pk.at - Math.round(0.02 * RT.ctx.sampleRate))) : -200;
+      if (!pk || pk.at == null) RT.measAt = performance.now();
+      else RT.measCand = { at: pk.at, t: performance.now(), pre };
+    }
+  }
+  function dbRms(x) { let e = 0; for (let i = 0; i < x.length; i++) e += x[i] * x[i]; return 10 * Math.log10(e / Math.max(1, x.length) + 1e-20); }
+  // A strong onset shows Measuring only if the sound level 0.04 to 0.12 s after it stays at least 4 dB above the
+  // level just before it (a strike). A click, a tap or a knock dies away within that time and
+  // changes nothing on screen; the strike check still hears it and logs it.
+  function measCheck() {
+    const c = RT.measCand; if (!c) return;
+    const sr = RT.ctx.sampleRate;
+    if (RT.det.pos < c.at + Math.round(0.12 * sr)) return;
+    RT.measCand = null;
+    const post = dbRms(RT.det.get(c.at + Math.round(0.04 * sr), c.at + Math.round(0.12 * sr)));
+    if (post - c.pre >= 4) RT.measAt = c.t;
   }
   function onStrike(x, info) {
     if (RT.lastOnsetSuppressed || isSuppressed()) return;
@@ -2566,9 +2834,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       const uniBefore = RT.uni;
       RT.uni = unisonVerdict(uniBefore, r);
       if (info && info.stage === 'early') RT.early.set(info.onset, { note: r.note, id, uniBefore });
-      RT.disp = { note: r.note, cents: r.cents, final: true, live: false, conf: r.conf, r, prov: false, stage: info && info.stage };
+      const fl = followFresh(r.note);
+      RT.disp = { note: r.note, cents: fl ? RT.disp.cents : r.cents, final: true, live: false, conf: r.conf, r, prov: false, stage: info && info.stage, follow: fl ? RT.disp.follow : null, fsig: fl ? RT.disp.fsig : null };
+      if (S.tab === 'tune') setFollow(r, info && info.onset);
       RT.lastAccepted = Object.assign({}, RT.disp, { id, tOn: same ? prev.tOn : tOn, tEnd: same ? prev.tEnd : tOn, p: r.pStrike || 0 });
-      RT.needle = r.cents;
+      RT.needle = RT.disp.cents;
       S.sel = r.note;
       const word = confirmed ? 'Confirmed' : same ? 'Updated' : 'Logged';
       setState(word + ' ' + r.name, 'logged');
@@ -2604,7 +2874,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     logDecision(Object.assign(base, { out: 'ignored', msg: reasons }));
     // a sound that starts while the last strike is still ringing (often the note's own decay) leaves the screen as it was
     const ringing = tOn != null && ((RT.lastAccepted && RT.lastAccepted.tEnd != null && tOn - RT.lastAccepted.tEnd >= 0 && tOn - RT.lastAccepted.tEnd < 4) || (RT.pending && tOn - RT.pending.tOn >= 0 && tOn - RT.pending.tOn < 4));
-    if (ringing) return;
+    // nor does it while anything is still sounding (the input above room level): Ignored shows only in quiet
+    const sr0 = RT.ctx ? RT.ctx.sampleRate : 48000, sounding = RT.det && dbRms(RT.det.get(RT.det.pos - Math.round(0.25 * sr0), RT.det.pos)) > -48;
+    if (ringing || sounding) return;
     if (RT.pending) { RT.disp = { note: RT.pending.note, cents: RT.pending.r.cents, final: true, live: false, conf: RT.pending.r.conf, r: RT.pending.r, prov: true }; }
     else if (RT.lastAccepted) RT.disp = Object.assign({}, RT.lastAccepted, { prov: false });
     else RT.disp = { note: S.lock || 0, cents: null, final: false, live: false, conf: null, r: null, prov: false };
@@ -2673,6 +2945,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       const c = E.cents(pk.f, rk * T);
       if (!isFinite(c) || Math.abs(c) > 60) return;
       if (RT.disp.final && RT.disp.r) return; // a settled reading is never moved by the live needle
+    if (RT.follow) return; // follow mode moves the number itself
       RT.needle = RT.needle == null ? c : RT.needle + 0.4 * (c - RT.needle);
       RT.disp.cents = RT.needle;
       RT.disp.live = true;
@@ -2681,6 +2954,46 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     } catch (e) { console.error('live', e); }
   }
 
+
+  /* ---------------- Follow mode ---------------- */
+  // Once a key is logged on Tune it is followed: strikes of that key are read at about 0.35 s without waiting for the
+  // strike classifier, and the number follows the pin live while the note rings (follow.js). Tap the chip to release.
+  function setFollow(r, on) {
+    if (!RT.fol || !r || !r.fk || !r.k) return;
+    const same = RT.follow && RT.follow.note === r.note && RT.fol.t && RT.fol.t.k === r.k;
+    if (same) { RT.fol.reref(r.fk, r.cents); return; }
+    RT.fol.set({ note: r.note, k: r.k, fk: r.fk, c0: r.cents, B: (E.P.Bkey && E.P.Bkey[r.note]) || 0, on });
+    RT.follow = { note: r.note, since: performance.now(), liveAt: 0, fastAt: 0, n: 0 };
+    const fc = $('followChip'); if (fc && !fc.__b) { fc.__b = 1; fc.addEventListener('click', releaseFollow); }
+    logDecision({ r, out: 'follow', msg: 'Following ' + nn(r.note) + ': its strikes are read at about 0.35 s and the number follows the pin while it rings.' });
+  }
+  function releaseFollow() { if (RT.fol) RT.fol.clear(); RT.follow = null; if (RT.disp) RT.disp.follow = null; renderTuner(); renderStatus(); }
+  const followFresh = n => !!(RT.follow && RT.follow.note === n && performance.now() - Math.max(RT.follow.liveAt, RT.follow.fastAt) < 400);
+  let folDrawAt = 0;
+  function onFollow(ev) {
+    const F = RT.follow;
+    if (!F || ev.note !== F.note || S.tab !== 'tune') return;
+    if (ev.kind === 'skip') { F.skips = (F.skips || 0) + 1; F.lastSkip = ev.why; return; }
+    if (ev.kind === 'rough') { F.rough = (F.rough || 0) + 1; F.roughAt = performance.now(); return; } // strings beating through a null: the number holds
+    const now = performance.now(), d = RT.disp && RT.disp.note === F.note ? RT.disp : null;
+    if (ev.kind === 'fast') {
+      F.fastAt = now; F.n++; F.lat = ev.lat; F.strikeC = ev.cents; F.strikeSig = ev.sigma; F.refined = false;
+      RT.disp = { note: F.note, cents: ev.cents, final: true, live: false, conf: d ? d.conf : null, r: d ? d.r : null, prov: false, stage: 'follow', follow: 'fast', fsig: ev.sigma };
+      RT.needle = ev.cents;
+      RT.followLog = RT.followLog || []; RT.followLog.unshift({ t: Date.now(), kind: 'fast', c: ev.cents, s: ev.sigma, lat: ev.lat }); if (RT.followLog.length > 20) RT.followLog.pop();
+    } else if (ev.kind === 'refine') {
+      F.strikeC = ev.cents; F.strikeSig = ev.sigma; F.refined = true;
+      if (d && now - F.liveAt > 300) { d.cents = ev.cents; RT.needle = ev.cents; }
+      if (d) d.fsig = ev.sigma;
+    } else if (ev.kind === 'live') {
+      F.liveAt = now;
+      if (!d) return;
+      d.cents = ev.cents; d.follow = 'live'; if (ev.sigma != null) d.fsig = ev.sigma; RT.needle = ev.cents;
+      if (now - folDrawAt < 45) return;
+    }
+    folDrawAt = now;
+    renderTuner();
+  }
   /* ---------------- Sources ---------------- */
   function muteMic(m) { if (RT.mic) RT.mic.gain.gain.value = m ? 0 : 1; }
   async function startMic() {
@@ -2992,17 +3305,28 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
   /* ---------- status (listening / measuring / settled / strike again) ---------- */
   function phase() {
-    const now = performance.now(), st = RT.state || {}, d = RT.disp || {};
-    if (RT.measAt && (!st.at || RT.measAt > st.at) && now - RT.measAt < 3200) {
-      const el = (now - RT.measAt) / 1000, m = RT.measuring;
-      const why = m && m.r && m.r.note ? 'first look not sure (' + nn(m.r.note) + ' p ' + (m.r.pStrike || 0).toFixed(2) + '): waiting for the full ring' : el < 1 ? 'first look at 1.0 s' : 'waiting for the ring to end';
-      return { kind: 'measure', word: 'Measuring', why, prog: el < 1 ? el : Math.min(1, el / 2.6) };
+    const now = performance.now(), st = RT.state || {}, d = RT.disp || {}, F = RT.follow;
+    const mEl = RT.measAt ? (now - RT.measAt) / 1000 : 1e9, decided = !!(RT.measAt && Math.max(st.at || 0, RT.decAt || 0) > RT.measAt);
+    if (F && S.tab === 'tune') {
+      // follow mode: the word stays put; a strong onset only fills the ring until its strike is read (about 0.35 s)
+      const read = F.fastAt > RT.measAt, prog = !read && mEl < 1.2 ? Math.min(1, mEl / 0.36) : 1;
+      const live = now - F.liveAt < 500;
+      const why = (live ? 'live · follows the pin' : 'strike it, or turn the pin while it rings') +
+        (F.strikeSig ? ' · last strike ' + fmtC(F.strikeC) + ' ' + fmtS(F.strikeSig) + ' c' + (F.lat ? ', read in ' + F.lat.toFixed(2) + ' s' : '') : '') + ' · tap ✕ to stop';
+      return { kind: 'follow', word: 'Following ' + nn(F.note), why, prog };
+    }
+    // Measuring: only a strong onset (room noise never shows it), held at least 0.4 s and until the strike is decided
+    if (RT.measAt && mEl < 3.2 && (!decided || mEl < 0.4)) {
+      const m = RT.measuring;
+      const why = m && m.r && m.r.note ? 'first look not sure (' + nn(m.r.note) + ' p ' + (m.r.pStrike || 0).toFixed(2) + '): waiting for the full ring' : mEl < 1 ? 'first look at 1.0 s' : 'waiting for the ring to end';
+      return { kind: 'measure', word: 'Measuring', why, prog: mEl < 1 ? mEl : Math.min(1, mEl / 2.6) };
     }
     if (st.kind === 'prov') return { kind: 'prov', word: 'Strike again', why: RT.statusMsg || '' , prog: 0 };
     if (st.kind === 'logged' && d.r) {
       const r = d.r, early = d.stage === 'early';
       return { kind: 'settled', word: 'Settled', prog: 1, why: (early ? 'first look 1.0 s' : 'full ring ' + (r.beatDur ? r.beatDur.toFixed(1) + ' s' : '')) + ' · p ' + (r.pStrike != null ? r.pStrike.toFixed(3) : '–') + (r.centsSigma ? ' · σ ' + r.centsSigma.toFixed(2) + ' c' : '') };
     }
+    // Ignored is only set when nothing was ringing, and stays until the next real event (muted)
     if (st.kind === 'ignored') return { kind: 'ignored', word: 'Ignored', why: (RT.log[0] && RT.log[0].msg) || RT.statusMsg || '', prog: 0 };
     const live = RT.mic || RT.sources.size;
     return live ? { kind: 'listen', word: S.lock ? 'Listening · ' + nn(S.lock) : 'Listening', why: S.lock ? 'locked: every strike is read as ' + nn(S.lock) : 'strike a key and let it ring', prog: 0 }
@@ -3038,7 +3362,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     cls('centsTxt', 'big ' + (d.prov ? 'c-prov' : d.live && !d.final ? 'c-mute' : tuneClass(hasC ? d.cents : null)));
     const r = d.r;
     const sig = $('centsSig');
-    if (sig) sig.textContent = (r && r.centsSigma && d.final ? fmtS(r.centsSigma) + ' ' : d.live && !d.final ? 'live ' : '') + 'cents' + (S.lock ? ' · locked' : '');
+    if (sig) sig.textContent = d.follow ? (d.fsig ? fmtS(d.fsig) + ' ' : '') + (d.follow === 'live' ? 'live ' : '') + 'cents' + (S.lock ? ' · locked' : '')
+      : (r && r.centsSigma && d.final ? fmtS(r.centsSigma) + ' ' : d.live && !d.final ? 'live ' : '') + 'cents' + (S.lock ? ' · locked' : '');
+    const fc = $('followChip');
+    if (fc) { const on = !!(RT.follow && S.tab === 'tune'); if (fc.hidden === on) fc.hidden = !on; setT('followChip', on ? 'Following ' + nn(RT.follow.note) + ' ✕' : ''); }
     const u = RT.uni && note && RT.uni.note === note ? RT.uni : null;
     setT('fUni', u ? (u.state === 'clean' ? 'clean' : u.state === 'beating' ? 'beating' : 'unsure') + ' ' + u.conf.toFixed(2) : '–');
     cls('fUni', 'v ' + (u ? (u.state === 'clean' ? 'c-ok' : u.state === 'beating' ? 'c-near' : 'c-mute') : ''));
@@ -3048,7 +3375,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     setT('fT', ct != null ? fmtC(ct) + 'c ET' : '–');
     setT('fRing', r && r.beatDur ? r.beatDur.toFixed(1) + ' s' + (d.stage === 'early' ? ' 1st' : '') : '–');
     // beat wave on the partial the unison is judged on
-    if (note) setWaveFreq(partialFreq(note, (r && r.kB) || E.measurePartial(note)));
+    if (note) { RT.waveNote = note + 'k' + ((r && r.kB) || E.measurePartial(note)); setWaveFreq(partialFreq(note, (r && r.kB) || E.measurePartial(note))); }
     setT('tuneWaveLbl', note ? 'Beat wave · ' + nn(note) + ' k' + ((r && r.kB) || E.measurePartial(note)) + ' ' + Math.round(RT.waveF || 0) + ' Hz' : 'Beat wave · unison');
     setT('tuneRate', u ? (u.state === 'clean' ? 'clean' : u.state === 'beating' ? (u.rate ? u.rate.toFixed(1) + '/s' : 'slow') : '…') : '–');
     cls('tuneRate', 'rate ' + (u ? (u.state === 'clean' ? 'c-ok' : u.state === 'beating' ? 'c-near' : 'c-mute') : 'c-mute'));
@@ -3111,7 +3438,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     setT('histTitle', nn(n));
     const B = RT.curve ? RT.curve.B[n] : null, mk = (RT.meas || []).find(o => o.n === n);
     const tHz = E.target(n, S.a4, S.stretch);
-    setT('histSub', tHz.toFixed(2) + ' Hz · k' + E.measurePartial(n) + (B ? ' · B ' + B.toExponential(1) + (mk ? ' ±' + Math.round(100 * (Math.exp(mk.lnSig) - 1)) + '%' : ' est') : ''));
+    const hp = document.querySelector('#v-tune .hist');
+    if (hp && hp.getAttribute('data-m') !== S.histMode) { hp.setAttribute('data-m', S.histMode); for (const b of document.querySelectorAll('#histMode [data-m]')) { const on = b.getAttribute('data-m') === S.histMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); } }
+    if (S.histMode === 'curve') drawTuneCurve();
+    else setT('histSub', tHz.toFixed(2) + ' Hz · k' + E.measurePartial(n) + (B ? ' · B ' + B.toExponential(1) + (mk ? ' ±' + Math.round(100 * (Math.exp(mk.lnSig) - 1)) + '%' : ' est') : ''));
     const lb = $('cardLock');
     if (lb) { lb.textContent = S.lock === n ? 'Unlock' : 'Lock ' + nn(n); lb.classList.toggle('on', S.lock === n); }
     const ul = $('histList'); if (!ul) return;
@@ -3269,12 +3599,29 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   // Held display scale: jumps up at once to a new peak, then falls back only slowly (half-life 8 s),
   // so a decaying note shrinks on screen as it really does instead of being blown back up to full height.
   const HOLD = {};
-  function heldScale(key, pk, floor) {
-    const now = performance.now(), h = HOLD[key];
-    let v = h ? h.v * Math.pow(0.5, (now - h.t) / 8000) : 0;
-    if (pk > v) v = pk;
-    HOLD[key] = { v, t: now };
-    return Math.max(v, floor || 0);
+  // Fixed gain per strike. On each strong onset the scale is taken from that strike's own peak (the first 0.25 s after
+  // the onset), then held unchanged, with no decay and no growth, until the next strong onset or a change of note.
+  // Between strikes the trace simply shrinks as the note decays. A strong onset that does not raise this trace (a sound
+  // that is not this note) keeps the previous scale.
+  // pk: the level to scale by now; post/pre (optional): the trace's peak since the onset and just before it.
+  function heldScale(key, pk, floor, post, pre) {
+    const ep = RT.measAt || 0, now = performance.now();
+    let h = HOLD[key];
+    // a new trace (new note or partial): its scale comes from what is on screen now (the strike that was just read)
+    if (!h) h = HOLD[key] = { ep, v: pk, cand: 0, fz: true, last: pk, pre: 0, n: 1 };
+    if (h.ep !== ep) { h.ep = ep; h.cand = 0; h.fz = false; h.pre = pre != null ? pre : h.last; }
+    const p = post != null ? post : pk;
+    if (!h.fz) {
+      if (p > h.cand) h.cand = p;
+      if (!ep || now - ep > 250) {
+        h.fz = true;
+        const strike = !(h.v > 0) || !(h.pre > 0) || h.cand >= 1.3 * h.pre;
+        if (strike && h.cand > 0) { h.v = h.cand; h.n++; }
+      }
+    }
+    h.last = pk;
+    const v = h.fz ? h.v : Math.max(h.v || 0, h.cand);
+    return Math.max(v || pk, floor || 0);
   }
   function drawWave(id, buf, col, labId, labTxt) {
     const c = $(id), g = fitCanvas(c);
@@ -4056,8 +4403,74 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (items.length) playSeq(items, true);
   }
   function present(on) { $('app').classList.toggle('present', !!on); if (on) showTab('client'); else requestAnimationFrame(() => safe(renderTab, 'tab')); }
+  /* ================= Tune: tuning curve ================= */
+  // This piano's target curve (cents from equal temperament, first-partial convention as on Sweep and Client) with a dot
+  // per key at its latest reading this visit: on the curve = in tune. Colour by |offset|, a ±σ bar, the selected key
+  // marked, and the followed key drawn as a square that moves live. Tap anywhere to select the nearest key.
+  // The y range only steps (±10, ±25, ±50 c around the curve) so the picture does not rescale strike by strike.
+  function drawTuneCurve() {
+    const hp = document.querySelector('#v-tune .hist');
+    if (!hp || hp.getAttribute('data-m') !== 'curve' || S.tab !== 'tune') return;
+    const C0 = RT.curve, base = n => (C0 && S.stretch === 'measured' ? C0.p1[n] : E.stretchCents(n, S.stretch));
+    const last = new Map();
+    for (const s of visitStrikes(curVisitId())) { if (!s.r || !isFinite(s.r.cents)) continue; const o = last.get(s.note); if (!o || s.t >= o.t) last.set(s.note, s); }
+    const F = RT.follow, d0 = RT.disp || {};
+    const live = F && d0.note === F.note && isFinite(d0.cents) ? { n: F.note, c: d0.cents, sg: d0.fsig || 0 } : null;
+    let cl = 0, ch = 0, need = 0;
+    for (let n = 1; n <= 88; n++) { cl = Math.min(cl, base(n)); ch = Math.max(ch, base(n)); }
+    for (const [, s] of last) need = Math.max(need, Math.abs(s.r.cents));
+    if (live) need = Math.max(need, Math.abs(live.c));
+    const off = need > 22 ? 50 : need > 8 ? 25 : 10;
+    const lo = Math.floor((cl - off) / 5) * 5, hi = Math.ceil((ch + off) / 5) * 5;
+    const span = hi - lo, stp = span > 80 ? 20 : span > 40 ? 10 : 5, yt = [];
+    for (let v = Math.ceil(lo / stp) * stp; v <= hi; v += stp) yt.push(v);
+    const P = plot('tuneCurve', { x0: 0.5, x1: 88.5, y0: lo, y1: hi, yt, yf: v => (v > 0 ? '+' : '') + v, xt: KEY_TICKS, xf: keyLbl, padL: 26, padB: 13 });
+    RT.tcP = P ? { L: P.L / P.d, R: P.R / P.d, w: P.w / P.d } : null;
+    const pl = piano(); setT('histSub', pl && pl.curveLock ? 'locked curve · ' + last.size + ' read' : last.size + ' read this visit');
+    if (!P) return;
+    const g = P.g, d = P.d;
+    // selected key
+    const xs = P.X(clampKey(S.sel)); g.strokeStyle = P.C.text2; g.globalAlpha = 0.35; g.lineWidth = d; g.beginPath(); g.moveTo(xs, P.T); g.lineTo(xs, P.h - P.Bm); g.stroke(); g.globalAlpha = 1;
+    g.fillStyle = P.C.good; g.globalAlpha = 0.12; g.beginPath();
+    for (let n = 1; n <= 88; n++) g.lineTo(P.X(n), P.Y(base(n) + 1.5));
+    for (let n = 88; n >= 1; n--) g.lineTo(P.X(n), P.Y(base(n) - 1.5));
+    g.fill(); g.globalAlpha = 1;
+    line(P, Array.from({ length: 88 }, (_, i) => [i + 1, base(i + 1)]), P.C.muted, 1.25);
+    const colOf = c => (Math.abs(c) <= 1.5 ? P.C.good : Math.abs(c) <= 5 ? P.C.near : P.C.off);
+    const mark = (n, c, sg, sq) => {
+      const x = P.X(n), yv = base(n) + c, yc = Math.max(lo, Math.min(hi, yv)), y = P.Y(yc), col = colOf(c);
+      if (sg > 0) { const e = Math.abs(P.Y(0) - P.Y(Math.min(sg, off))); g.strokeStyle = col; g.lineWidth = d; g.beginPath(); g.moveTo(x, y - e); g.lineTo(x, y + e); g.moveTo(x - 2 * d, y - e); g.lineTo(x + 2 * d, y - e); g.moveTo(x - 2 * d, y + e); g.lineTo(x + 2 * d, y + e); g.stroke(); }
+      g.fillStyle = col;
+      if (yc !== yv) { const s = yv > yc ? 1 : -1; g.beginPath(); g.moveTo(x, y - s * d); g.lineTo(x - 4 * d, y + s * 6 * d); g.lineTo(x + 4 * d, y + s * 6 * d); g.fill(); }
+      else if (sq) { const r = 4.5 * d; g.fillRect(x - r, y - r, 2 * r, 2 * r); g.strokeStyle = P.C.text; g.lineWidth = 1.5 * d; g.strokeRect(x - r - 2 * d, y - r - 2 * d, 2 * r + 4 * d, 2 * r + 4 * d); }
+      else { g.beginPath(); g.rect(x - 2.5 * d, y - 2.5 * d, 5 * d, 5 * d); g.fill(); }
+    };
+    for (const [n, s] of last) if (!live || n !== live.n) mark(n, s.r.cents, s.r.centsSigma || 0, false);
+    if (live) mark(live.n, live.c, live.sg, true);
+  }
+  function tuneCurvePick(ev) {
+    const c = $('tuneCurve'), P = RT.tcP; if (!c || !P) return;
+    const r = c.getBoundingClientRect(), x = ev.clientX - r.left;
+    const n = Math.round(0.5 + ((x - P.L) / Math.max(1, P.w - P.L - P.R)) * 88);
+    if (n >= 1 && n <= 88) selectNote(n, true);
+  }
+  function setHistMode(m) {
+    S.histMode = m === 'key' ? 'key' : 'curve';
+    const hp = document.querySelector('#v-tune .hist'); if (hp) hp.setAttribute('data-m', S.histMode);
+    for (const b of document.querySelectorAll('#histMode [data-m]')) { const on = b.getAttribute('data-m') === S.histMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); }
+    saveSettings();
+    renderCard();
+  }
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '6.8', id: '', at: '2026-12-18T21:42:11Z', items: [
+      'Tune: a Curve panel under the keyboard shows this piano\'s target curve with a dot for each key at its latest reading this visit. On the line is in tune; green, amber and red show how far off, with a ±σ bar. The followed key is a square that moves live. Tap anywhere on it to pick a key; the Key tab brings back the strike list.',
+      'Beat wave: the scale is set by each strike and then held, so the wave simply shrinks as the note dies away instead of growing back. A sound that is not this note keeps the scale. The same goes for the debug wave panels.'] },
+    { v: '6.7', id: '', at: '2026-12-18T21:42:11Z', items: [
+      'Tune: follow mode. Once a key is logged it becomes the followed key, shown as FOLLOWING and the note above the number (tap the ✕ to stop; a clear strike of another key switches to it). Strike it again and its number comes up in about 0.35 s, without waiting for the strike check, then firms up at 1 s.',
+      'Tune: while the followed note rings, the number follows the pin live (updated about every 50 ms, about a third of a second behind the string), so you can strike, turn and watch.',
+      'Tune: sounds that do not carry the followed key never move its number, and a sound that starts while the note rings puts the number back to where it was just before.',
+      'Tune: a calmer status line. Room noise while a note rings changes nothing on screen; Measuring only shows for a real strike and stays at least 0.4 s; Ignored only shows when nothing is ringing, in grey.'] },
     { v: '6.6', id: '', at: '2026-12-18T20:10:10Z', items: [
       'Tune: the same note struck again reads the same number. The pitch is now measured on one fixed partial per register over the whole ring, so it no longer jumps by a few cents between strikes (real piano recordings: strikes more than 2 cents apart went from 5.4 % to 0.5 %).',
       "Tune: the targets stay put. Until you lock the curve, the target for each key is a snapshot taken at the start of the visit, so it doesn't shift every time you strike. Lock or Unlock updates it.",
@@ -4165,14 +4578,19 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (!WV.mn) return;
     let pk = 0;
     for (let i = 0; i < N; i++) pk = Math.max(pk, -WV.mn[i], WV.mx[i]);
-    const sc = pk > 1e-5 ? amp / heldScale(id + ':' + Math.round(WV.f), pk, 1e-3) : 0;
+    // the strike's own peak: the columns since the last strong onset (10 ms each), and the 0.2 s before it
+    const since = RT.measAt ? Math.ceil(((WV.at || performance.now()) - RT.measAt) / 10) + 2 : N;
+    let post = 0, pre = 0;
+    for (let j = 0; j < Math.min(N, since); j++) { const i = (WV.col - 1 - j + N) % N; post = Math.max(post, -WV.mn[i], WV.mx[i]); }
+    for (let j = since; j < Math.min(N, since + 20); j++) { const i = (WV.col - 1 - j + N) % N; pre = Math.max(pre, -WV.mn[i], WV.mx[i]); }
+    const sc = pk > 1e-5 ? amp / heldScale(id + ':' + (RT.waveNote || 0), pk, 1e-3, post, since < N ? pre : 0) : 0;
     const cw = w / N;
     g.fillStyle = C.beat; g.globalAlpha = 0.7;
     const env = new Float32Array(N);
     for (let j = 0; j < N; j++) {
       const i = (WV.col + j) % N, lo = WV.mn[i], hi = WV.mx[i];
       env[j] = Math.max(-lo, hi);
-      const y0 = cy - hi * sc, y1 = cy - lo * sc;
+      const y0 = Math.max(top, cy - hi * sc), y1 = Math.min(bot, cy - lo * sc);
       g.fillRect(j * cw, y0, Math.max(1, cw + 0.5), Math.max(d, y1 - y0));
     }
     g.globalAlpha = 1;
@@ -4208,6 +4626,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         renderStatus();
         if (!S.debug || window.innerWidth >= 900) drawBeatWave('tuneWave');
         drawLive();
+        // the curve panel: live while a key is followed, otherwise a few times a second (new readings, resize)
+        if (!S.debug && S.histMode === 'curve' && ts - (RT.tcTick || 0) > (RT.follow ? 90 : 400)) { RT.tcTick = ts; drawTuneCurve(); }
       } else if (S.tab === 'check') {
         const sug = currentSug();
         drawBeatWave('checkWave', { expect: sug ? sug.expect : 0 });
@@ -4300,6 +4720,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
     // client
     on('clientVisit', 'change', e => { S.clientVisit = e.target.value; stopClips(); renderClient(); });
+    for (const b of document.querySelectorAll('#histMode [data-m]')) b.addEventListener('click', () => safe(() => setHistMode(b.getAttribute('data-m')), 'histMode'));
+    on('tuneCurve', 'click', ev => safe(() => tuneCurvePick(ev), 'curvePick'));
     for (const b of document.querySelectorAll('#kMode [data-mode]')) b.addEventListener('click', () => safe(() => { S.kMode = b.getAttribute('data-mode'); renderClient(); }, 'mode'));
     on('clientPlot', 'click', clientPick);
     on('playAll', 'click', playAll);
@@ -4394,7 +4816,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     requestAnimationFrame(frame);
     if (!(d && d.S)) safe(() => openSheet('pianoSheet'), 'sheet');
   }
-  window.__etd = { S, RT, SW, showTab, setLock, sweepJump, lockCurve, sweepStats, WV };
+  window.__etd = { S, RT, SW, showTab, setLock, sweepJump, lockCurve, sweepStats, WV, playArray, phase, E, HOLD, releaseFollow: typeof releaseFollow === "function" ? releaseFollow : null };
   try { window.claude?.hot?.snapshot?.(() => ({ S })); } catch (e) { /* ignore */ }
   try {
     if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d || {}));
