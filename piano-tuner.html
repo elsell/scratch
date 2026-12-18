@@ -1447,6 +1447,398 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
   E.inharm = { measureInharm, pairwiseMedianB, fitAB, fitPiano, modelB, curve, qOf, PRIOR };
 })(typeof window !== 'undefined' ? window : globalThis);
 
+/* Octave played together: detect the dyad (lower key n, upper n+12) and measure how wide it is.
+   Physics used (Fletcher 1964; Rigaud, David & Daudet 2013):
+     partials of a stiff string  f_k = k f0 sqrt(1 + B k^2);  in an octave, lower partial 2k meets upper partial k.
+   1. The lower note is fitted from its ODD partials only: the upper note puts no energy there, so they are clean.
+   2. The upper note has a smaller B than 4 x the lower's (B rises at most about 3x per octave, and falls in the bass),
+      so its partials drift flat of the lower's even partials as k^2.  From about the 4th-8th partial up (lower in
+      the treble) the two series are a few Hz apart and show as separate peaks in a long window.  A second stiff-string
+      series found there, with f0 near 2 x the lower's and a plausible B, is the dyad evidence.  A single note has
+      nothing there: its even partials follow its own odd-partial fit.
+   3. The upper series is fitted from those separate peaks (not the blended coincident ones), and the beat of each
+      coincident pair (2:1, 4:2, 6:3) is predicted from the two fits; where at least two beats fit in the window the
+      envelope rate measures it directly and the fit gives its sign.
+   Returns null when it is not an octave dyad. */
+(function (g) {
+  'use strict';
+  const E = g.ETD;
+  if (!E || !E.inharm) return;
+  const I = E.inharm;
+  const cents = (a, b) => 1200 * Math.log2(a / b);
+  const OCT = {
+    minOdd: 2,          // lower odd partials needed (1, 3, 5, ...)
+    snr: 10,            // dB above the local floor for a peak
+    rel: 30,            // an upper peak within this many dB of the coincident lower peak
+    uSnr: 15,           // dB above the local floor for an upper-note peak
+    minSepBins: 4,      // zero-padded bins between two peaks for them to count as separate
+    maxSpan: 1.0,       // seconds of signal used for the spectrum (a unison's own strings mostly merge into one peak)
+    topRel: 25, oddVeto: true,         // a peak within this many dB of the strongest one in its search band (not a window sidelobe)
+    thr: 0.5,           // decision threshold on the classifier output (set on the training split)
+    model: null,        // logistic weights (set below by tests/octave_train.js)
+  };
+
+  function nextPow2(v) { let p = 1; while (p < v) p *= 2; return p; }
+  function longSpec(x, i0, i1) {
+    const L = i1 - i0, N = Math.min(1 << 18, nextPow2(L) * 2);
+    const re = new Float64Array(N), im = new Float64Array(N);
+    for (let i = 0; i < L; i++) { const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (L - 1)); re[i] = (x[i0 + i] || 0) * w; }
+    E.fft(re, im);
+    const P = new Float64Array(N / 2);
+    for (let i = 0; i < N / 2; i++) P[i] = re[i] * re[i] + im[i] * im[i] + 1e-30;
+    return { P, N, L };
+  }
+  function makeFloor(P, binHz) {
+    // local noise floor: median of a band about 60 Hz wide (at least 16 bins), cached per 16-bin block
+    const cache = new Map(), nb = P.length;
+    return i => {
+      const blk = i >> 4;
+      if (cache.has(blk)) return cache.get(blk);
+      const half = Math.max(16, Math.round(30 / binHz)), c = blk * 16 + 8;
+      const a = Math.max(1, c - half), b = Math.min(nb - 1, c + half), st = Math.max(1, Math.floor((b - a) / 160)), v = [];
+      for (let j = a; j <= b; j += st) v.push(P[j]);
+      v.sort((p, q) => p - q);
+      const f = v[Math.floor(v.length * 0.5)] || 1e-30;
+      cache.set(blk, f);
+      return f;
+    };
+  }
+  // local maxima in [fLo, fHi], strong enough, nearest to fPred (excluding bins within 'ex' of exBin)
+  function peakIn(S, fLo, fHi, fPred, ex, strongest) {
+    const { P, binHz, floor } = S, nb = P.length;
+    const i0 = Math.max(2, Math.floor(fLo / binHz)), i1 = Math.min(nb - 3, Math.ceil(fHi / binHz));
+    let best = null, top = 0;
+    const exd = i => ex && ex.some(e => Math.abs(i - e.bin) < e.sep);
+    for (let i = i0; i <= i1; i++) if (!exd(i) && P[i] > top) top = P[i];
+    const tThr = top * Math.pow(10, -OCT.topRel / 10);
+    for (let i = i0; i <= i1; i++) {
+      if (!(P[i] > P[i - 1] && P[i] >= P[i + 1]) || P[i] < tThr) continue;
+      if (exd(i)) continue;
+      const snr = 10 * Math.log10(P[i] / floor(i));
+      if (snr < OCT.snr) continue;
+      const A = Math.log(P[i - 1]), B = Math.log(P[i]), C = Math.log(P[i + 1]);
+      const den = A - 2 * B + C, del = den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (A - C)) / den)) : 0;
+      const f = (i + del) * binHz, d = strongest ? -P[i] : Math.abs(f - fPred);
+      if (!best || d < best.d) best = { f, d, bin: i, db: 10 * Math.log10(P[i]), snr };
+    }
+    return best;
+  }
+  const levelAt = (S, f, hwHz) => { // strongest bin near f (dB) and its bin
+    const { P, binHz } = S; const a = Math.max(1, Math.floor((f - hwHz) / binHz)), b = Math.min(P.length - 1, Math.ceil((f + hwHz) / binHz));
+    let m = 0, mi = a; for (let i = a; i <= b; i++) if (P[i] > m) { m = P[i]; mi = i; }
+    return { db: 10 * Math.log10(m), bin: mi, snr: 10 * Math.log10(m / S.floor(mi)) };
+  };
+  const pk = (f0, B, k) => k * f0 * Math.sqrt(1 + B * k * k);
+  function fitSeries(found) { // (f/k)^2 = f0^2 + f0^2 B k^2, robust
+    const pts = found.map(p => ({ k: p.k, x: p.k * p.k, y: (p.f / p.k) ** 2, w: Math.min(1, Math.max(0.05, (p.snr - 8) / 25)) }));
+    const r = I.fitAB(pts, 6);
+    if (!(r.a > 0)) return null;
+    const f0 = Math.sqrt(r.a), B = r.b > 0 ? r.b / r.a : 1e-7;
+    // standard errors from the weighted fit, residual scale in cents
+    const cv = r.cov, yS = r.a * (Math.pow(2, r.scale / 600) - 1);
+    const va = cv && cv.D > 0 ? (yS * yS * cv.Sxx) / cv.D : Infinity, vb = cv && cv.D > 0 ? (yS * yS * cv.S) / cv.D : Infinity;
+    const cab = cv && cv.D > 0 ? (-yS * yS * cv.Sx) / cv.D : 0;
+    const used = r.w.filter(v => v > 0).length;
+    return { f0, B, a: r.a, b: r.b, va, vb, cab, scale: r.scale, used, w: r.w };
+  }
+  // frequency of partial k from a fit, and its standard error (delta method on a, b)
+  function pkSig(fit, k) {
+    const a = fit.a, b = fit.b > 0 ? fit.b : 0, x = k * k, y = a + b * x, f = k * Math.sqrt(y);
+    const vy = fit.va + x * x * fit.vb + 2 * x * fit.cab;
+    return { f, s: (k / (2 * Math.sqrt(y))) * Math.sqrt(Math.max(0, vy)) };
+  }
+
+  // lower note n: fit from odd partials
+  function lowerFit(S, n, f0g, Bp, fMax) {
+    let f0 = f0g, B = Bp; const found = []; let miss = 0;
+    for (let k = 1; k <= 41; k += 2) {
+      const pred = pk(f0, B, k); if (pred > fMax) break;
+      let p;
+      if (found.length === 1) { // B only known to a factor of about 3 yet: search that whole range, take the strongest
+        const fA = pk(f0, B * 0.25, k), fB = pk(f0, B * 3, k);
+        p = peakIn(S, Math.min(fA, fB) * 0.994, Math.max(fA, fB) * 1.006, pred, null, true);
+      } else {
+        const hw = Math.max(3 * S.binHz, pred * (found.length < 1 ? 0.03 : 0.004 + 0.0004 * k));
+        p = peakIn(S, pred - hw, pred + hw, pred, null);
+      }
+      if (!p) { if (++miss >= 4 && k > 7) break; continue; }
+      miss = 0; found.push({ k, f: p.f, db: p.db, snr: p.snr, bin: p.bin });
+      if (found.length === 2) {
+        const p1 = found[0], p2 = found[1], aa = Math.pow((p1.k * p2.f) / (p2.k * p1.f), 2), Bq = (1 - aa) / (aa * p1.k * p1.k - p2.k * p2.k);
+        if (Bq > 0 && Bq < 0.05) B = Bq; f0 = p1.f / (p1.k * Math.sqrt(1 + B * p1.k * p1.k));
+      } else if (found.length >= 3) { const r = fitSeries(found); if (r) { f0 = r.f0; B = r.B; } }
+      else f0 = p.f / (k * Math.sqrt(1 + B * k * k));
+    }
+    if (found.length < OCT.minOdd) return null;
+    let fit = found.length >= 3 ? fitSeries(found) : null;
+    if (!fit) { // two partials: exact inversion for B when plausible (else the prior), f0 from the first, error from the bin size
+      const q1 = found[0], q2 = found[1], aa = Math.pow((q1.k * q2.f) / (q2.k * q1.f), 2), Bq = (1 - aa) / (aa * q1.k * q1.k - q2.k * q2.k);
+      const Bv = Bq > Bp * 0.1 && Bq < Bp * 10 ? Bq : Bp;
+      f0 = q1.f / (q1.k * Math.sqrt(1 + Bv * q1.k * q1.k)); B = Bv;
+      const s = 0.25 * S.binHz / q1.k;
+      fit = { f0, B, a: f0 * f0, b: f0 * f0 * B, va: (2 * f0 * s) ** 2, vb: (f0 * f0 * B * (Bv === Bp ? 0.6 : 0.15)) ** 2, cab: 0, scale: 1, used: found.length, w: found.map(() => 1) };
+    }
+    // spread of the note's own strings: furthest peak within 15 dB of each odd partial, inside +-6 cents
+    const sp = [];
+    for (const p of found) {
+      const a = Math.max(2, Math.floor((p.f * Math.pow(2, -6 / 1200)) / S.binHz)), b = Math.min(S.P.length - 2, Math.ceil((p.f * Math.pow(2, 6 / 1200)) / S.binHz));
+      let far = 0; const thr = S.P[p.bin] * 0.0316;
+      for (let i = a; i <= b; i++) if (S.P[i] > S.P[i - 1] && S.P[i] >= S.P[i + 1] && S.P[i] > thr) far = Math.max(far, Math.abs(cents(i * S.binHz, p.f)));
+      sp.push(far);
+    }
+    sp.sort((a, b) => a - b);
+    const cs = Math.min(4, sp[Math.floor(sp.length * 0.75)] || 0);
+    // odd partials vs the even ones next to them: about 0 dB in a dyad (or -12 with a loud upper note); far below for a single note an octave up
+    const rel = [];
+    for (const p of found) {
+      const e = [p.k - 1, p.k + 1].filter(k => k >= 2).map(k => { const f = pk(fit.f0, fit.B, k); return levelAt(S, f, Math.max(2 * S.binHz, f * 0.0012)).db; });
+      if (e.length) rel.push(p.db - Math.max(...e));
+    }
+    rel.sort((a, b) => a - b);
+    const oddRel = rel.length ? rel[Math.floor(rel.length / 2)] : -60;
+    return { fit, found, cs, oddRel };
+  }
+
+  // upper note: separate peaks next to the lower's even partials; 'mirror' searches the other side as a control
+  // Side peaks (offsets in cents) around one of the lower note's partials: its own other strings, mistuned or split.
+  function sideOffsets(S, fc, lv, sep) {
+    const { P, binHz } = S, out = [], span = fc * (Math.pow(2, 35 / 1200) - 1);
+    const i0 = Math.max(2, Math.floor((fc - span) / binHz)), i1 = Math.min(P.length - 3, Math.ceil((fc + span) / binHz));
+    for (let i = i0; i <= i1; i++) {
+      if (!(P[i] > P[i - 1] && P[i] >= P[i + 1]) || Math.abs(i - lv.bin) < sep) continue;
+      if (10 * Math.log10(P[i] / S.floor(i)) < 12 || 10 * Math.log10(P[i]) < lv.db - 30) continue;
+      out.push(cents(i * binHz, fc));
+    }
+    return out;
+  }
+  // All separate peaks next to the lower note's even partials (outside its own partials and string spread).
+  function upperPeaks(S, lo, fMax) {
+    const L = lo.fit, out = [];
+    for (let k = 1; k <= 30; k++) {
+      const lk = pk(L.f0, L.B, 2 * k); if (lk > fMax) break;
+      const lv = levelAt(S, lk, Math.max(2 * S.binHz, lk * 0.0006));
+      if (lv.snr < 15) continue; // the coincident lower partial must be there
+      const ex = [2 * k - 1, 2 * k, 2 * k + 1].map(j => {
+        const fj = pk(L.f0, L.B, j), b = j === 2 * k ? lv.bin : levelAt(S, fj, Math.max(2 * S.binHz, fj * 0.0006)).bin;
+        return { bin: b, sep: Math.max(OCT.minSepBins, Math.ceil((fj * (Math.pow(2, (lo.cs + 1.2) / 1200) - 1)) / S.binHz)) };
+      });
+      // the lower note's own side peaks beside its odd neighbours: the same offset beside 2k is its own string, not the upper note
+      // a peak is the lower note's own when both measurable odd neighbours show a side peak at that offset
+      const oddSide = [];
+      for (const j of [2 * k - 1, 2 * k + 1]) {
+        const fj = pk(L.f0, L.B, j); if (fj > fMax) continue;
+        const lj = levelAt(S, fj, Math.max(2 * S.binHz, fj * 0.0006)); if (lj.snr < 15) continue;
+        oddSide.push(sideOffsets(S, fj, lj, ex[j === 2 * k - 1 ? 0 : 2].sep));
+      }
+      const lo_ = lk - 0.4 * L.f0, hi_ = lk + 0.4 * L.f0, { P, binHz } = S;
+      const i0 = Math.max(2, Math.floor(lo_ / binHz)), i1 = Math.min(P.length - 3, Math.ceil(hi_ / binHz));
+      let top = 0; for (let i = i0; i <= i1; i++) if (!ex.some(e => Math.abs(i - e.bin) < e.sep) && P[i] > top) top = P[i];
+      for (let i = i0; i <= i1; i++) {
+        if (!(P[i] > P[i - 1] && P[i] >= P[i + 1]) || ex.some(e => Math.abs(i - e.bin) < e.sep)) continue;
+        const db = 10 * Math.log10(P[i]), snr = 10 * Math.log10(P[i] / S.floor(i));
+        if (snr < OCT.uSnr || db < lv.db - OCT.rel || P[i] < top * Math.pow(10, -OCT.topRel / 10)) continue;
+        const A = Math.log(P[i - 1]), B = Math.log(P[i]), C = Math.log(P[i + 1]);
+        const den = A - 2 * B + C, del = den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (A - C)) / den)) : 0;
+        const f = (i + del) * binHz, d = cents(f, lk);
+        if (OCT.oddVeto && oddSide.length && oddSide.every(L2 => L2.some(o => Math.abs(o - d) < 1.2 + 0.05 * Math.abs(d)))) continue;
+        out.push({ k, f, db, snr, rel: db - lv.db, lk });
+      }
+    }
+    return out;
+  }
+  function slots(S, lo, fMax) {
+    let c = 0; for (let k = 1; k <= 30; k++) { const lk = pk(lo.fit.f0, lo.fit.B, 2 * k); if (lk > fMax) break; if (levelAt(S, lk, Math.max(2 * S.binHz, lk * 0.0006)).snr >= 15) c++; }
+    return c;
+  }
+  // Best stiff-string series through those peaks (RANSAC over pairs, exact two-point inversion), then a robust fit.
+  // The upper note's B is held to 0.2..3.8 x the lower's: B rises at most about 3x per octave (falls in the bass), and
+  // exactly 4x would be the lower note's own even partials.  'reflect' reflects every peak about its lower partial
+  // first: the control, where a real upper note leaves no series.
+  function upperFit(S, lo, peaks, reflect) {
+    const L = lo.fit, l1 = pk(L.f0, L.B, 1);
+    const pts = reflect ? peaks.map(p => Object.assign({}, p, { f: 2 * p.lk - p.f })) : peaks;
+    const tol = f => Math.max(1.5 * S.binHz, f * 0.00087); // 1.5 cents
+    const byK = {}; pts.forEach(p => (byK[p.k] = byK[p.k] || []).push(p));
+    const inliers = (f0, B) => {
+      const got = [];
+      for (const k in byK) { const pred = pk(f0, B, +k); let bp = null, bd = tol(pred); for (const p of byK[k]) { const d = Math.abs(p.f - pred); if (d <= bd) { bd = d; bp = p; } } if (bp) got.push(bp); }
+      return got;
+    };
+    const okB = B => B >= 0.2 * L.B && B <= 3.8 * L.B, okW = (f0, B) => Math.abs(cents(pk(f0, B, 1), 2 * l1)) <= 15;
+    let best = null;
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+      const p1 = pts[i], p2 = pts[j]; if (p1.k === p2.k) continue;
+      const aa = Math.pow((p1.k * p2.f) / (p2.k * p1.f), 2), B = (1 - aa) / (aa * p1.k * p1.k - p2.k * p2.k);
+      if (!okB(B)) continue;
+      const f0 = p1.f / (p1.k * Math.sqrt(1 + B * p1.k * p1.k));
+      if (!okW(f0, B)) continue;
+      const got = inliers(f0, B), sc = got.reduce((s, p) => s + Math.min(1, (p.snr - 10) / 20), 0);
+      if (!best || sc > best.sc) best = { sc, got, f0, B };
+    }
+    if (!best) {
+      // a single separate peak: allowed with B from the prior, for the top octave where only one or two partials exist
+      return { n: 0, used: 0, found: [], poss: Object.keys(byK).length };
+    }
+    let found = best.got.slice(), fit = null;
+    if (found.length >= 3) { fit = fitSeries(found); if (fit && (!okB(fit.B) || !okW(fit.f0, fit.B))) fit = null; }
+    if (fit) { const again = inliers(fit.f0, fit.B); if (again.length > found.length) { const f2 = fitSeries(again); if (f2 && okB(f2.B) && okW(f2.f0, f2.B)) { found = again; fit = f2; } } }
+    if (!fit) {
+      const q1 = found[0], q2 = found[found.length - 1], s = 0.25 * S.binHz / q1.k, f0 = best.f0, B = best.B;
+      fit = { f0, B, a: f0 * f0, b: f0 * f0 * B, va: (2 * f0 * s) ** 2, vb: (f0 * f0 * B * 0.15) ** 2, cab: 0, scale: 1, used: found.length, w: found.map(() => 1) };
+      if (found.length < 2) fit = null;
+    }
+    const used = fit ? found.filter((_, i) => fit.w[i] > 0).length : 0;
+    found = found.map(p => Object.assign({}, p, { dLo: cents(p.f, p.lk) }));
+    return { n: found.length, found, fit, used, poss: new Set(peaks.map(p => p.k)).size, possAll: 0 };
+  }
+
+  // share of the odd partials between 1 and the highest one found: a real lower note has nearly all of them, a phantom
+  // lower note made of another note's partials (a fourth or fifth below) has gaps
+  function oddFrac(lo) { const ks = lo.found.map(p => p.k), top = Math.max(...ks); return ks.length / ((top + 1) / 2); }
+  function features(S, n, lo, up, mi, down, Bu0, fMax) {
+    const L = lo.fit, side = oddSide(S, lo, up, fMax);
+    // even-partial boost: blended even partial level vs the mean of its odd neighbours
+    const oddDb = {}; lo.found.forEach(p => (oddDb[p.k] = p.db));
+    const boosts = [];
+    for (let k = 2; k <= 24; k += 2) {
+      if (oddDb[k - 1] === undefined || oddDb[k + 1] === undefined) continue;
+      const f = pk(L.f0, L.B, k), lv = levelAt(S, f, Math.max(2 * S.binHz, f * 0.0012));
+      boosts.push(lv.db - 0.5 * (oddDb[k - 1] + oddDb[k + 1]));
+    }
+    boosts.sort((a, b) => a - b);
+    const boost = boosts.length ? boosts[Math.floor(boosts.length / 2)] : 0;
+    const U = up.fit;
+    const w = U ? cents(pk(U.f0, U.B, 1), 2 * pk(L.f0, L.B, 1)) : 0;
+    const used = up.used || 0;
+    const uSnr = up.found && up.found.length ? up.found.reduce((s, p) => s + p.snr, 0) / up.found.length : 0;
+    const uRel = up.found && up.found.length ? up.found.reduce((s, p) => s + p.rel, 0) / up.found.length : -40;
+    const bRat = U ? Math.log(Math.max(1e-7, U.B) / Bu0) : -3;
+    const oddSnr = lo.found.reduce((s, p) => s + p.snr, 0) / lo.found.length;
+    return {
+      used, nU: up.n || 0, nM: mi.used || 0, diff: used - (mi.used || 0), boost, nBoost: boosts.length, uSnr, uRel,
+      absW: Math.min(40, Math.abs(w)), bRat: Math.max(-4, Math.min(4, bRat)), scale: U ? Math.min(10, U.scale) : 10,
+      nOdd: lo.found.length, oddSnr, down: down ? 1 : 0, w, oddRel: Math.max(-60, lo.oddRel), cs: lo.cs,
+      poss: up.slots || 0, frac: up.slots ? used / up.slots : 0, fracM: up.slots ? (mi.used || 0) / up.slots : 0, key: n, nPk: up.poss || 0, nSide: side.n, fSide: side.of ? side.n / side.of : 0, oddFrac: oddFrac(lo), kMin: Math.min(9, Math.min(...lo.found.map(p => p.k))), rB: U ? Math.max(-3, Math.min(3, Math.log(Math.max(1e-9, U.B) / L.B))) : -3,
+    };
+  }
+  // Odd-side control: a second string (or any doubled series) of the LOWER note puts side peaks next to its odd partials
+  // too, at the same offset in cents; an upper note an octave up has nothing there.  Counts odd partials 2k-1 with a
+  // separate peak at the offset interpolated from the upper partials found beside 2k-2 and 2k.
+  function oddSide(S, lo, up, fMax) {
+    if (!up.found || up.found.length < 2) return { n: 0, of: 0 };
+    const L = lo.fit, F = up.found.slice().sort((a, b) => a.k - b.k);
+    let n = 0, of = 0;
+    for (let i = 0; i < F.length; i++) {
+      for (const j of [2 * F[i].k - 1, 2 * F[i].k + 1]) {
+        const a = F[i], b = j < 2 * a.k ? F[i - 1] : F[i + 1];
+        const d = b ? a.dLo + (b.dLo - a.dLo) * (j - 2 * a.k) / (2 * b.k - 2 * a.k) : a.dLo;
+        const lj = pk(L.f0, L.B, j); if (lj > fMax) continue;
+        const lv = levelAt(S, lj, Math.max(2 * S.binHz, lj * 0.0006)); if (lv.snr < 15) continue;
+        of++;
+        const fp = lj * Math.pow(2, d / 1200), tol = Math.max(1.5 * S.binHz, fp * 0.0009);
+        const sep = Math.max(OCT.minSepBins, Math.ceil((lj * (Math.pow(2, (lo.cs + 1.2) / 1200) - 1)) / S.binHz));
+        const q = peakIn(S, fp - tol, fp + tol, fp, [{ bin: lv.bin, sep }], true);
+        if (q && q.snr >= OCT.uSnr && q.db >= lv.db - OCT.rel) n++;
+      }
+    }
+    return { n, of };
+  }
+  const FEAT = ['used', 'nM', 'diff', 'boost', 'uSnr', 'uRel', 'absW', 'bRat', 'scale', 'nOdd', 'oddSnr', 'down', 'oddRel', 'cs', 'poss', 'frac', 'fracM', 'key', 'nPk', 'nSide', 'fSide', 'rB', 'oddFrac', 'kMin'];
+  function score(f) {
+    const m = OCT.model;
+    if (!m) { // hand-set until trained: at least 3 consistent upper partials, more than the control finds, near 2:1
+      return f.used >= 3 && f.diff >= 2 && f.absW < 15 && Math.abs(f.bRat) < 2 ? 0.9 : 0.1;
+    }
+    if (!(f.used >= 2 && f.absW < 15)) return 0;
+    let z = 0;
+    if (m.trees) for (const [j, t, l, r] of m.trees) z += f[FEAT[j]] <= t ? l : r; // boosted stumps
+    else { z = m.b; FEAT.forEach((k, i) => { z += m.w[i] * ((f[k] - m.mu[i]) / m.sd[i]); }); }
+    return 1 / (1 + Math.exp(-z));
+  }
+
+  function analyzeOctave(x, sr, info, opts) {
+    opts = opts || {};
+    const on = info && info.preRoll != null ? info.preRoll : 0;
+    let stopAt = info && info.beatEnd !== undefined ? (info.beatEnd != null ? info.beatEnd : x.length) : (info && info.nextOnset) || x.length;
+    if (stopAt - on < 0.15 * sr) stopAt = x.length; // a second attack this close is the other note of the octave
+    const stop = Math.min(x.length, stopAt);
+    const avail = stop - on;
+    if (avail < 0.6 * sr) return null;
+    const a4 = opts.a4 || 440, stretch = opts.stretch || 'none';
+    const single = opts.single || E.analyzeStrike(x, sr, info, { a4, stretch });
+    if (!single || !single.note) return null;
+    const skip = Math.round(0.08 * sr);
+    const i1 = Math.min(stop, on + skip + Math.round(OCT.maxSpan * sr));
+    const sp = longSpec(x, on + skip, i1);
+    const binHz = sr / sp.N;
+    const S = { P: sp.P, binHz, floor: makeFloor(sp.P, binHz) };
+    const fMax = Math.min(0.45 * sr, 9500);
+    const Bp = n => (opts.curve && opts.curve.B && opts.curve.B[n]) || I.modelB(n);
+    let best = null; const cands = [];
+    for (const down of [false, true]) {
+      const n = down ? single.note - 12 : single.note;
+      if (n < 1 || n + 12 > 88) continue;
+      const fg = single.freq ? (down ? single.freq / 2 : single.freq) / Math.sqrt(1 + Bp(n)) : E.target(n, a4, stretch) / Math.sqrt(1 + Bp(n));
+      const lo = lowerFit(S, n, fg, Bp(n), fMax);
+      if (!lo || lo.oddRel < -30) continue;
+      const Bu0 = Bp(n + 12);
+      const peaks = upperPeaks(S, lo, fMax);
+      const up = upperFit(S, lo, peaks, false), mi = upperFit(S, lo, peaks, true);
+      up.slots = slots(S, lo, fMax);
+      const f = features(S, n, lo, up, mi, down, Bu0, fMax);
+      // a double octave fits as an 'upper' series with even partials only (the note two octaves up): not an octave
+      const oddK = (up.found || []).filter(q => q.k % 2 === 1).length;
+      const p = up.used >= 3 && oddK === 0 ? 0 : score(f);
+      if (opts.debug) opts.debug.push({ n, lo, up, mi, f, p });
+      cands.push({ n, f });
+      if (!best || p > best.p) best = { n, lo, up, f, p };
+    }
+    if (opts.collect) return best ? { feat: best.f, p: best.p, n: best.n, cands } : null;
+    if (!best || (!opts.force && best.p < OCT.thr) || !best.up.fit) return null;
+    const n = best.n, L = best.lo.fit, U = best.up.fit;
+    const l1 = pkSig(L, 1), u1 = pkSig(U, 1);
+    const width = cents(u1.f, 2 * l1.f);
+    const wSig = (1200 / Math.LN2) * Math.sqrt((u1.s / u1.f) ** 2 + (l1.s / l1.f) ** 2);
+    const beatEnd = Math.min(stop, x.length);
+    const pairs = [];
+    for (const q of [1, 2, 3]) {
+      const lk = pkSig(L, 2 * q), uk = pkSig(U, q);
+      if (lk.f > fMax) break;
+      let beat = uk.f - lk.f, sigma = Math.sqrt(lk.s * lk.s + uk.s * uk.s), src = 'fit';
+      // measured envelope rate where it can be trusted (2+ beats in the window, one steady beat), sign from the fits
+      const b = E.beatAnalysis(x, sr, lk.f, on + Math.round(0.05 * sr), beatEnd);
+      if (b && b.rate > 0 && b.rate >= 2 / b.dur && b.frac >= 0.3 && b.depth >= 3 && Math.abs(b.rate - Math.abs(beat)) < Math.max(0.6, 3 * sigma)) {
+        beat = Math.sign(beat || 1) * b.rate; sigma = Math.min(sigma, Math.max(0.05, b.rate * 0.05)); src = 'envelope';
+      }
+      pairs.push({ type: `${2 * q}:${q}`, fl: +lk.f.toFixed(3), fu: +uk.f.toFixed(3), beat: +beat.toFixed(2), sigma: +sigma.toFixed(2), src });
+    }
+    // where each pair would be beatless
+    const Bl = L.B, Bu = U.B;
+    const pureW = q => cents(Math.sqrt((1 + 4 * q * q * Bl) / (1 + q * q * Bu)) * Math.sqrt(1 + Bu) / Math.sqrt(1 + Bl), 1);
+    const expect = { '2:1': +pureW(1).toFixed(2), '4:2': +pureW(2).toFixed(2), '6:3': +pureW(3).toFixed(2) };
+    if (opts.curve && opts.curve.p1) { expect.curve = +(opts.curve.p1[n + 12] - opts.curve.p1[n]).toFixed(2); expect.q = +I.qOf(n).toFixed(2); }
+    const near = pairs.reduce((a, b) => (Math.abs(b.beat) < Math.abs(a.beat) ? b : a), pairs[0]);
+    const desc = p => (Math.abs(p.beat) <= Math.max(0.2, p.sigma) ? `${p.type} pure` : `${p.type} ${p.beat > 0 ? 'wide' : 'narrow'} ${Math.abs(p.beat).toFixed(1)} bps`);
+    const verdict = pairs.length ? [desc(near)].concat(pairs.filter(p => p !== near).slice(0, 1).map(desc)).join(', ') : '';
+    return {
+      ok: true, lower: n, upper: n + 12, name: `${E.noteName(n)}–${E.noteName(n + 12)}`,
+      widthCents: +width.toFixed(2), widthSigma: +wSig.toFixed(2), pairs, conf: +best.p.toFixed(3), expect, verdict,
+      lowerB: Bl, upperB: Bu, nLowerOdd: best.lo.found.length, nUpper: best.up.used, dur: avail / sr,
+    };
+  }
+
+  // Trained 2026-12-18 by tests/octave_train.js-style boosting (150 stumps, depth 1, rate 0.3) on the training split
+  // (synth seed 1, Musyng Kite / bright / honky-tonk, Salamander, ESC-50 tune+hold noise).  thr: 1 in 1000 training
+  // negative segments above it.  Never fitted on the test split (synth seed 2, Fluid R3, ESC-50 test fold).
+  OCT.model = { trees: [[2,2,-0.321,0.4105],[2,2,-0.2315,0.3019],[21,0.76326,0.1431,-0.2722],[0,3,-0.1915,0.2179],[2,1,-0.239,0.1092],[23,1,0.045,-0.4093],[15,0.21739,-0.2861,0.0736],[20,0.16667,0.0846,-0.2519],[8,0.6,0.1715,-0.1234],[17,64,-0.0421,0.5923],[3,0,-0.2384,0.0756],[21,1.06448,0.0794,-0.2159],[5,3.98418,-0.086,0.1969],[22,0.66667,-0.376,0.0411],[5,-12.44228,-0.3696,0.0402],[15,0.28571,-0.1514,0.0968],[0,4,-0.0688,0.2063],[17,52,-0.0502,0.2746],[22,0.66667,-0.3348,0.034],[7,0.78796,0.0401,-0.2789],[5,-12.44228,-0.3243,0.0309],[19,0,0.0741,-0.1331],[15,0.16667,-0.2665,0.0357],[3,0.55973,-0.1454,0.0703],[4,27.2485,-0.1414,0.0635],[23,1,0.0325,-0.2729],[17,48,-0.0462,0.1614],[0,4,-0.0486,0.1568],[11,0,0.0298,-0.2321],[20,0.16667,0.0524,-0.1251],[5,-12.44228,-0.2708,0.023],[15,0.16667,-0.226,0.0269],[22,0.66667,-0.2722,0.0213],[3,6.07247,-0.0408,0.157],[4,45.93711,-0.0347,0.1907],[7,0.78796,0.0269,-0.2157],[3,-4.02816,-0.2236,0.0214],[15,0.375,-0.0681,0.0768],[5,2.82774,-0.0486,0.1029],[11,0,0.0248,-0.2008],[3,0.65105,-0.0942,0.0503],[17,64,-0.0152,0.3068],[0,5,-0.0242,0.1808],[22,0.52381,-0.3592,0.0131],[19,0,0.0523,-0.0847],[5,-12.44228,-0.2243,0.0172],[15,0.16667,-0.1861,0.0201],[12,0.10163,0.0295,-0.1296],[22,0.52381,-0.3345,0.0089],[15,0.375,-0.0545,0.0621],[3,6.07247,-0.0309,0.1068],[8,0.6,0.0789,-0.0428],[11,0,0.0192,-0.1631],[7,0.78796,0.0181,-0.1623],[19,3,0.0139,-0.21],[4,26.02685,-0.0906,0.0318],[3,-8.23921,-0.3189,0.0084],[17,64,-0.0116,0.2635],[17,13,0.1106,-0.0267],[23,3,0.0074,-0.3537],[15,0.375,-0.0468,0.0549],[22,0.52381,-0.3221,0.0076],[0,5,-0.0191,0.1519],[19,0,0.0419,-0.0651],[3,4.6115,-0.0333,0.0798],[5,3.98418,-0.0294,0.0884],[5,-12.44228,-0.1789,0.0124],[23,3,0.0061,-0.345],[17,48,-0.0244,0.0886],[18,4,-0.0527,0.0456],[22,0.52381,-0.309,0.0064],[17,13,0.0914,-0.0234],[7,0.78796,0.0159,-0.1452],[15,0.16667,-0.1418,0.0138],[19,3,0.0112,-0.1683],[3,-8.23921,-0.2988,0.0059],[21,0.4034,-0.0592,0.0308],[4,45.93711,-0.0162,0.1204],[11,0,0.014,-0.1269],[3,6.07247,-0.0246,0.0782],[17,15,0.0772,-0.0234],[15,0.375,-0.0427,0.0515],[22,0.52381,-0.303,0.006],[21,1.28472,0.0109,-0.1482],[5,2.82774,-0.0264,0.061],[0,5,-0.0135,0.1193],[19,0,0.0316,-0.0478],[3,0.91747,-0.0496,0.0323],[23,3,0.0047,-0.3229],[7,0.78796,0.0121,-0.1186],[17,13,0.0853,-0.0216],[15,0.5,-0.0243,0.0664],[22,0.52381,-0.2924,0.0052],[21,0.4034,-0.0533,0.0284],[10,49.76072,-0.0099,0.1509],[3,-8.23921,-0.2732,0.0048],[17,15,0.066,-0.0205],[7,0.78796,0.012,-0.1143],[15,0.10526,-0.2212,0.0055],[11,0,0.0114,-0.1094],[5,12.31776,-0.0109,0.1345],[22,0.52381,-0.2777,0.0043],[19,3,0.009,-0.1345],[7,-0.68631,-0.0532,0.0247],[15,0.375,-0.0346,0.0411],[18,4,-0.041,0.0361],[3,7.84775,-0.016,0.0824],[12,-10.28527,-0.1325,0.0112],[18,2,0.0705,-0.018],[14,18,-0.016,0.0791],[3,4.6115,-0.0233,0.0512],[5,-12.44228,-0.1317,0.0085],[15,0.33333,-0.0335,0.0345],[12,1.36861,0.0126,-0.0971],[21,1.3155,0.0064,-0.1688],[23,3,0.0033,-0.2935],[12,-10.28527,-0.1123,0.0089],[15,0.16667,-0.1048,0.0095],[17,15,0.0603,-0.0187],[19,0,0.0274,-0.0409],[6,0.56527,-0.1355,0.0076],[7,0.78796,0.0101,-0.1002],[11,0,0.0102,-0.0981],[3,7.84775,-0.0146,0.0733],[22,0.52381,-0.2638,0.0036],[5,12.31776,-0.0093,0.1187],[17,64,-0.0055,0.1798],[18,4,-0.0339,0.0303],[17,48,-0.017,0.0633],[7,-0.8279,-0.0527,0.0194],[15,0.10526,-0.1979,0.0049],[3,-8.23921,-0.2493,0.0034],[22,0.95238,0.0368,-0.0254],[14,18,-0.014,0.0691],[15,0.375,-0.029,0.0347],[22,0.66667,-0.1361,0.0069],[19,3,0.008,-0.1159],[5,2.82774,-0.0191,0.0465],[23,3,0.0029,-0.271],[3,6.07247,-0.0174,0.0505],[17,10,0.0683,-0.0124],[7,-0.069,0.0229,-0.0441],[12,-10.28527,-0.0973,0.0081],[3,12.13415,-0.009,0.096],[22,0.52381,-0.2466,0.0031],[0,6,-0.0065,0.1415],[9,7,0.0429,-0.018],[18,4,-0.0312,0.0278],[7,0.78796,0.0092,-0.0886],[19,0,0.0232,-0.0338]] };
+  OCT.thr = 0.7792;
+  E.OCT = OCT;
+  // measurement helpers, exposed for the tests' isolated-note truth
+  OCT._h = { longSpec, makeFloor, peakIn, pk };
+  E.analyzeOctave = analyzeOctave;
+  E.octaveFeatures = FEAT;
+})(typeof window !== 'undefined' ? window : globalThis);
+
 </script>
 <script>
 /* Piano tuner prototype: user interface. Uses window.ETD from engine.js and ETD.inharm from inharm.js. */
@@ -1761,9 +2153,18 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
   }
 
   /* ---------------- Saving strikes ---------------- */
-  const R_FIELDS = ['note', 'name', 'freq', 'k', 'cents', 'target', 'conf', 'depth', 'rate', 'kB', 'frac', 'clean', 'spreadCents', 'score', 'dur', 'pStrike', 'B', 'lnSig', 'nParts', 'f0fit'];
-  function makeClip(x, sr) {
-    const n = Math.min(x.length, Math.round(2.6 * sr));
+  const R_FIELDS = ['note', 'name', 'freq', 'k', 'cents', 'target', 'conf', 'depth', 'rate', 'kB', 'frac', 'clean', 'spreadCents', 'score', 'dur', 'pStrike', 'B', 'lnSig', 'nParts', 'f0fit', 'beatDur', 'pass', 'stage'];
+  // Clip of one strike: from 10 ms before the onset (5 ms fade-in) to the next onset or the segment end (60 ms fade-out).
+  function makeClip(x, sr, info) {
+    const pre = (info && info.preRoll) || 0, s0 = Math.max(0, pre - Math.round(0.01 * sr));
+    let e1 = x.length;
+    if (info && info.nextOnset) e1 = Math.min(e1, info.nextOnset - Math.round(0.005 * sr));
+    e1 = Math.max(s0 + Math.round(0.2 * sr), Math.min(e1, s0 + Math.round(2.6 * sr)));
+    const y = x.slice(s0, Math.min(x.length, e1)), fi = Math.round(0.005 * sr), fo = Math.min(Math.round(0.06 * sr), y.length >> 1);
+    for (let i = 0; i < fi && i < y.length; i++) y[i] *= i / fi;
+    for (let i = 0; i < fo; i++) y[y.length - 1 - i] *= i / fo;
+    x = y;
+    const n = x.length;
     const half = sr > 32000;
     const len = half ? Math.floor(n / 2) : n;
     const out = new Int16Array(len);
@@ -1787,12 +2188,12 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     RT.clipCache.delete(id);
     await DB.delStrike(id);
   }
-  async function saveStrike(x, sr, r, id, inh, t) {
+  async function saveStrike(x, sr, r, id, inh, t, info) {
     const p = piano(), v = curVisit();
     if (!p || !v) return;
     const rr = {};
     for (const k of R_FIELDS) if (k in r) rr[k] = r[k];
-    const clip = makeClip(x, sr);
+    const clip = makeClip(x, sr, info);
     const rec = { id: id || uid(), pianoId: p.id, visitId: v.id, note: r.note, t: t || Date.now(), r: rr, sr: clip.sr, clip: clip.buf,
       parts: inh ? inh.parts.slice(0, 40).map(q => [q.k, +q.f.toFixed(3), +q.db.toFixed(1), +q.harm.toFixed(2), q.used ? 1 : 0]) : null };
     const meta = Object.assign({}, rec); delete meta.clip;
@@ -1801,6 +2202,17 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     DB.putPiano(p);
     await DB.putStrike(rec);
     await pruneNote(r.note, v.id);
+  }
+  async function updateStrikeFinal(id, x, sr, rf, info) {
+    const meta = RT.strikes.find(s => s.id === id);
+    if (!meta) return;
+    for (const k of ['depth', 'rate', 'frac', 'clean', 'beatDur', 'spreadCents']) if (k in rf) meta.r[k] = rf[k];
+    meta.r.stage = 'final';
+    const clip = makeClip(x, sr, info);
+    const ab = await DB.getClip(id);
+    if (!ab) return;
+    RT.clipCache.delete(id);
+    await DB.putStrike(Object.assign({}, meta, { sr: clip.sr, clip: clip.buf }));
   }
   // Keep at most 8 strikes per note per visit: always keep the first and the best, drop the worst of the rest.
   async function pruneNote(note, visitId) {
@@ -1850,6 +2262,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     RT.sp.connect(RT.sink);
     RT.sink.connect(ctx.destination);
     RT.det = new E.Detector(ctx.sampleRate, onStrike);
+    E.P.early = 1.0; RT.early = new Map();   // first look at 1.0 s settles a clear strike; the full segment only updates the unison
     RT.det.onOnset = onOnset;
     RT.det.onFrame = (f, thr) => { const i = RT.fluxPos++ % RT.flux.length; RT.flux[i] = f; RT.thr[i] = thr; };
     RT.sp.onaudioprocess = ev => {
@@ -1887,8 +2300,62 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     if (RT.log.length > 12) RT.log.pop();
     if (S.debug) renderLog();
   }
+  // Unison verdict from accumulated evidence across strikes on the same unison (Round 6): hysteresis on beat depth,
+  // weighted by how long the ring ran, so one strike can't flip it. Rate shown only when 2+ beats fit in the window.
+  function unisonVerdict(prev, r) {
+    const LO = 2.5, HI = 4;      // dB: below LO reads clean, above HI reads beating, in between is no evidence either way
+    const SAME = 0.5;            // cents: a strike within this of the last one is the same unison, not yet re-tuned
+    const DECAY = 0.5;           // how much of the earlier strikes' evidence carries over
+    const W = r.beatDur || 0;
+    const w = Math.max(0, Math.min(1, (W - 0.7) / 1.3)); // a short ring (cut by another sound) counts for less; nothing under 0.7 s
+    const d = r.depth || 0;
+    const e = w * (d >= HI ? Math.min(2, 1 + (d - HI) / 3) : d <= LO ? -Math.min(2, 1 + (LO - d) / 1) : 0);
+    const same = !!prev && prev.note === r.note && Math.abs(r.cents - prev.cents) <= SAME;
+    const ev = (same ? DECAY * prev.ev : 0) + e;
+    let state = ev >= 1 ? 'beating' : ev <= -1 ? 'clean' : same && prev.state !== 'unsure' ? prev.state : 'unsure';
+    let rate = 0;
+    if (state === 'beating' && r.rate > 0 && W > 0 && r.rate >= 2 / W && r.frac >= 0.2) {
+      rate = same && prev.rate && Math.abs(r.rate / prev.rate - 1) < 0.25 ? (prev.rate + r.rate) / 2 : r.rate;
+    } else if (state === 'beating' && same && prev.rate) rate = prev.rate;
+    const conf = Math.min(1, Math.abs(ev) / 3);
+    const text = state === 'clean' ? 'Unison clean' : state === 'beating' ? (rate ? `Beating ${rate.toFixed(1)}/s` : 'Beating slowly') : 'Listening to the unison…';
+    return { state, rate: +rate.toFixed(2), conf: +conf.toFixed(2), text, note: r.note, cents: r.cents, ev, depth: d, beatDur: W };
+  }
+  function octaveCheck(x, sr, info, r) {
+    if (!E.analyzeOctave || S.tab === 'client') return false;
+    let oc = null;
+    try { oc = E.analyzeOctave(x, sr, info, { a4: S.a4, stretch: S.stretch, curve: RT.curve, single: r }); } catch (e) { console.error('octave', e); oc = null; }
+    if (!oc) return false;
+    const same = RT.octave && RT.octave.lower === oc.lower && info.onset - RT.octave.onset < 1.5 * sr;
+    if (!same || info.stage === 'final') {
+      // the reported sigma is too small on real pianos (Round 6: error/sigma p90 about 4), so floor it at 0.5 c
+      oc.widthSigmaShown = Math.hypot(oc.widthSigma || 0, 0.5);
+      RT.octave = Object.assign(oc, { onset: info.onset, stage: info.stage, t: Date.now() });
+      RT.octLog = RT.octLog || []; if (info.stage === 'final' || !same) RT.octLog.unshift(RT.octave); if (RT.octLog.length > 20) RT.octLog.pop();
+    }
+    if (RT.early) RT.early.delete(info.onset);
+    RT.lastOctAt = performance.now();
+    logDecision({ r, tOn: info.onset / sr, out: 'octave', msg: 'Octave played together: ' + oc.name + ', width ' + fmtC(oc.widthCents) + ' c. Not logged as a single note.' });
+    if (typeof showOctave === 'function') showOctave(); else setStatus('Octave ' + oc.name + ': ' + fmtC(oc.widthCents) + ' cents wide (±' + oc.widthSigmaShown.toFixed(1) + '). ' + (oc.verdict || ''));
+    return true;
+  }
+  // final segment of a strike already settled at the first look: same key, update unison and the saved clip
+  function finishEarly(x, info, sr) {
+    const ent = RT.early.get(info.onset);
+    RT.early.delete(info.onset);
+    let rf = null;
+    try { rf = E.analyzeStrike(x, sr, info, { a4: S.a4, stretch: S.stretch, lock: ent.note }); } catch (e) { rf = null; }
+    if (!(rf && rf.ok)) return;
+    RT.uni = unisonVerdict(ent.uniBefore, rf);
+    if (RT.disp && RT.disp.r && RT.disp.note === ent.note) { RT.disp.r = Object.assign({}, RT.disp.r, { depth: rf.depth, rate: rf.rate, frac: rf.frac, beatDur: rf.beatDur, clean: rf.clean }); }
+    if (ent.id) updateStrikeFinal(ent.id, x, sr, rf, info).catch(e => storageWarn(e));
+    renderTuner();
+  }
   function handleStrike(x, info, sr, seq) {
-    if (S.tab === 'check') { handleCheckStrike(x, info, sr); return; }
+    if (S.tab === 'check') { if (!info || info.stage !== 'early') handleCheckStrike(x, info, sr); return; }
+    if (S.tab === 'sweep' && typeof handleSweepStrike === 'function') { handleSweepStrike(x, info, sr); return; }
+    if (info && info.stage === 'final' && RT.early && RT.early.has(info.onset)) { finishEarly(x, info, sr); return; }
+    RT.lastStage = info && info.stage;
     const tOn = info && info.onset != null ? info.onset / sr : null;
     let pend = RT.pending;
     if (pend && performance.now() - pend.at > PEND_MS) { pend = RT.pending = null; }
@@ -1898,6 +2365,9 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     try {
       r = E.analyzeStrike(x, sr, info, { a4: S.a4, stretch: S.stretch, lock: S.lock, recentNote: recent });
     } catch (e) { setStatus('Analysis error: ' + e.message, true); return; }
+    if (octaveCheck(x, sr, info, r)) return;
+    if (info && info.stage === 'early' && !(r && r.ok)) { RT.measuring = { onset: info.onset, r, at: performance.now() }; renderTuner(); return; } // not sure yet: wait for the full segment
+    RT.measuring = null;
     if (seq === RT.onsetSeq) RT.liveUntil = 0; // the final value replaces the live needle
     const base = { r, tOn, recent, lock: S.lock };
     if (r && r.ok) {
@@ -1927,21 +2397,24 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
       if (pend && pendAfter && pend.note === r.note) {
         // second strike agrees on key and pitch (within 3 cents): log the held first strike, then this one
         confirmed = true;
-        saveStrike(pend.x, pend.sr, pend.r, uid(), pend.inh, pend.wall).catch(e => storageWarn(e));
+        saveStrike(pend.x, pend.sr, pend.r, uid(), pend.inh, pend.wall, pend.info).catch(e => storageWarn(e));
       }
       if (pend && (pendAfter || pend.note !== r.note)) RT.pending = null;
       const inh = measureStrike(x, sr, info, r);
       if (inh) RT.lastInh = inh;
       const id = uid();
-      RT.disp = { note: r.note, cents: r.cents, final: true, live: false, conf: r.conf, r, prov: false };
+      const uniBefore = RT.uni;
+      RT.uni = unisonVerdict(uniBefore, r);
+      if (info && info.stage === 'early') RT.early.set(info.onset, { note: r.note, id, uniBefore });
+      RT.disp = { note: r.note, cents: r.cents, final: true, live: false, conf: r.conf, r, prov: false, stage: info && info.stage };
       RT.lastAccepted = Object.assign({}, RT.disp, { id, tOn: same ? prev.tOn : tOn, tEnd: same ? prev.tEnd : tOn, p: r.pStrike || 0 });
       RT.needle = r.cents;
       S.sel = r.note;
       const word = confirmed ? 'Confirmed' : same ? 'Updated' : 'Logged';
       setState(word + ' ' + r.name, 'logged');
-      setStatus(word + ' ' + r.name + ': ' + fmtC(r.cents) + ' cents' + (r.clean ? ', unison clean.' : r.rate ? ', beating ' + r.rate.toFixed(1) + ' per second.' : '.'));
+      setStatus(word + ' ' + r.name + ': ' + fmtC(r.cents) + ' cents' + '. ' + RT.uni.text + '.');
       logDecision(Object.assign(base, { out: confirmed ? 'confirmed' : same ? 'updated' : 'logged', inh }));
-      saveStrike(x, sr, r, id, inh).then(() => { updateCurve(); renderKeyboard(); renderCard(); if (S.tab === 'client') renderClient(); if (S.debug) drawStatic(); }).catch(e => storageWarn(e));
+      saveStrike(x, sr, r, id, inh, 0, info).then(() => { updateCurve(); renderKeyboard(); renderCard(); if (S.tab === 'client') renderClient(); if (S.debug) drawStatic(); }).catch(e => storageWarn(e));
       makeHint(r.note);
       renderTuner(); renderKeyboard(); renderCard(); syncDemoNote();
       return;
