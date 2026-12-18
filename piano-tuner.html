@@ -2,469 +2,512 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1112">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0e0f10">
 <title>Piano tuner prototype</title>
-<meta name="claude:search" content="A phone and tablet piano tuning app prototype for a professional piano tuner working at a client's piano. A large glanceable note and cents readout with a smooth needle and strobe, an 88-key progress map, a two-strike check before a new key is logged, ignores sounds that are not piano strikes, times unison beating and check-interval beat rates, keeps before and after clips for a client handover view, and has a live debug view with raw and filtered waveforms, spectrum and the reasons behind each note decision. Works offline as one file.">
+<meta name="claude:search" content="A phone and tablet piano tuning instrument for a professional piano tuner. Every screen fits one viewport. A sampling pass measures inharmonicity key by key and builds the tuning curve live with a lock, a tuning screen with listening, measuring, settled and strike-again states, a beat wave view of unison and interval beating, automatic octave detection with octave width, a check-intervals screen, and a client view of before and after per note on the piano's own curve with playback. Works offline as one file.">
 <style>
 :root{
-  color-scheme: light;
-  --bg:#f4f5f4; --surf:#ffffff; --surf2:#eceeed; --line:#d6dad8; --text:#111414; --muted:#596265;
-  --good:#08875a; --near:#946600; --off:#c3372a; --accent:#0f63bf; --accentInk:#ffffff; --prov:#0f63bf;
-  --keyW:#ffffff; --keyB:#1b1e1f; --keyLine:#c4c9c7; --needle:#111414; --zone:color-mix(in srgb, var(--good) 22%, transparent);
-  --shadow:0 1px 2px rgba(0,0,0,.06),0 6px 24px rgba(0,0,0,.06);
-  --r:16px; --thumbH:88px;
-  --f: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --bg:#efefec;--s1:#fbfbfa;--s2:#e6e6e2;--line:#cfcfca;--tx:#121314;--tx2:#4c4f52;--tx3:#83878b;
+  --ok:#17803a;--warn:#ad5d00;--bad:#c4231c;--prov:#1c5cc0;--beat:#ad5d00;--inv:#121314;--invtx:#fbfbfa;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --u:4px;--r:3px;--tap:40px;
+  color-scheme:light;
 }
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme="light"]){
-    color-scheme: dark;
-    --bg:#0e1011; --surf:#171a1c; --surf2:#202427; --line:#2c3236; --text:#f2f4f3; --muted:#98a2a6;
-    --good:#3ddc97; --near:#e6c35c; --off:#ff7b6b; --accent:#7cc0ff; --accentInk:#08223a; --prov:#7cc0ff;
-    --keyW:#2a2f33; --keyB:#0b0c0d; --keyLine:#3a4146; --needle:#f2f4f3;
-    --shadow:none;
-  }
-}
-:root[data-theme="dark"]{
-  color-scheme: dark;
-  --bg:#0e1011; --surf:#171a1c; --surf2:#202427; --line:#2c3236; --text:#f2f4f3; --muted:#98a2a6;
-  --good:#3ddc97; --near:#e6c35c; --off:#ff7b6b; --accent:#7cc0ff; --accentInk:#08223a; --prov:#7cc0ff;
-  --keyW:#2a2f33; --keyB:#0b0c0d; --keyLine:#3a4146; --needle:#f2f4f3;
-  --shadow:none;
+:root[data-theme=dark]{
+  --bg:#0c0d0e;--s1:#141618;--s2:#1c1f22;--line:#2b2f33;--tx:#e9e9e6;--tx2:#a4a8ac;--tx3:#6c7175;
+  --ok:#3fb950;--warn:#e0a03a;--bad:#f0554c;--prov:#5f9dff;--beat:#e0a03a;--inv:#e9e9e6;--invtx:#0c0d0e;
+  color-scheme:dark;
 }
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--f);-webkit-text-size-adjust:100%}
-body{min-height:100dvh;padding-bottom:calc(var(--thumbH) + env(safe-area-inset-bottom) + 12px)}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.35 var(--sans);-webkit-text-size-adjust:100%}
 button,select,input{font:inherit;color:inherit}
-button{cursor:pointer;-webkit-tap-highlight-color:transparent}
-:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:10px}
-.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.muted{color:var(--muted)}
-.tnum{font-variant-numeric:tabular-nums}
-svg{display:block}
+.num,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+[hidden]{display:none!important}
 
-/* ---------- top bar ---------- */
-.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;background:color-mix(in srgb, var(--bg) 88%, transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-.chip{display:flex;align-items:center;gap:8px;min-height:44px;max-width:56%;padding:6px 12px 6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--surf);text-align:left}
-.chip b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:650}
-.chip span{font-size:13px;color:var(--muted);white-space:nowrap}
-.chip svg{width:14px;height:14px;flex:none;color:var(--muted)}
-.seg{display:flex;gap:2px;padding:3px;margin-left:auto;border-radius:999px;background:var(--surf2)}
-.seg button{min-height:38px;min-width:44px;padding:0 12px;border:0;border-radius:999px;background:transparent;font-size:14px;font-weight:600;color:var(--muted)}
-.seg button[aria-selected="true"]{background:var(--surf);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.15)}
-.icon{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surf);color:var(--text);flex:none}
-.icon svg{width:22px;height:22px}
-.icon[aria-pressed="true"]{background:var(--accent);color:var(--accentInk);border-color:var(--accent)}
-
-main{max-width:1240px;margin:0 auto;padding:4px 12px 0}
-.view[hidden]{display:none!important}
-
-/* ---------- tune: the stage ---------- */
-.tune{display:grid;gap:12px}
-.stage{position:relative;border-radius:22px;background:var(--surf);border:1px solid var(--line);box-shadow:var(--shadow);padding:14px 14px 12px;overflow:hidden}
-.stage-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px}
-.mode{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--muted)}
-.mode i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
-.mode.on{color:var(--accent)} .mode.on i{background:var(--accent)}
-.state{font-size:14px;font-weight:650;padding:5px 11px;border-radius:999px;background:var(--surf2);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62%}
-.state.logged{background:color-mix(in srgb,var(--good) 18%, transparent);color:var(--good)}
-.state.prov{background:transparent;color:var(--prov);outline:2px dashed var(--prov);outline-offset:-2px}
-.state.ignored{color:var(--muted)}
-.state.listen{color:var(--accent)}
-.readout{display:flex;align-items:flex-end;justify-content:center;gap:clamp(12px,4vw,40px);margin:4px 0 2px}
-.note{display:flex;align-items:flex-start;line-height:.82;font-weight:750;letter-spacing:-.04em;font-size:clamp(104px,33vw,210px)}
-.note .acc{font-size:.42em;margin-left:.02em;margin-top:.06em;letter-spacing:0}
-.note sub{font-size:.36em;align-self:flex-end;margin-left:.04em;letter-spacing:0;font-weight:650;color:var(--muted);line-height:1}
-.note .q{font-size:.42em;color:var(--prov);margin-left:.04em;align-self:center}
-.cents{display:flex;flex-direction:column;align-items:flex-end;padding-bottom:.4em}
-.cents b{font-size:clamp(44px,13vw,92px);font-weight:700;line-height:.9;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.cents small{font-size:14px;color:var(--muted);font-weight:600;margin-top:6px}
-#tuner.intune .cents b{color:var(--good)}
-#tuner.near .cents b{color:var(--near)}
-#tuner.far .cents b{color:var(--off)}
-#tuner.idle .cents b{color:var(--muted)}
-#tuner.provisional .note{color:color-mix(in srgb,var(--text) 55%, transparent)}
-#tuner.live .cents b{opacity:.7}
-.meter{width:100%;height:auto;margin-top:6px;overflow:visible}
-.meter .zone{fill:var(--zone)}
-.meter .tick{stroke:var(--muted);stroke-width:1.2;opacity:.55}
-.meter .tick.major{opacity:1}
-.meter .lab{fill:var(--muted);font-size:11px;font-family:var(--f)}
-.meter .end{fill:var(--muted);font-size:11px;font-weight:600}
-.meter .needle line{stroke:var(--needle);stroke-width:3.2;stroke-linecap:round}
-.meter .needle circle{fill:var(--needle)}
-#tuner.intune .meter .needle line{stroke:var(--good)} #tuner.intune .meter .needle circle{fill:var(--good)}
-#tuner.idle .meter .needle{opacity:.25}
-.strobe{display:block;width:100%;height:22px;border-radius:8px;margin-top:8px;background:var(--surf2)}
-.facts{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:space-between;margin-top:10px;font-size:15px;min-height:22px}
-.facts .u{font-weight:600}
-.facts .u.clean{color:var(--good)}
-.facts .u.beat{color:var(--near)}
-.status{margin:6px 0 0;font-size:14px;color:var(--muted);min-height:20px}
-.status.warn{color:var(--off)}
-.hint{display:flex;align-items:center;gap:10px;margin-top:10px;padding:8px 8px 8px 12px;border-radius:12px;background:var(--surf2);font-size:14px}
-.hint span{flex:1;min-width:0}
-.hint[hidden]{display:none}
-
-/* ---------- cards ---------- */
-.card{border-radius:var(--r);background:var(--surf);border:1px solid var(--line);box-shadow:var(--shadow);padding:14px}
-.card h2,.card h3{margin:0;font-size:16px;font-weight:700}
-.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-details.card>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px;cursor:pointer;font-weight:700}
-details.card>summary::-webkit-details-marker{display:none}
-details.card>summary::after{content:"";width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin-right:6px}
-details.card[open]>summary::after{transform:rotate(-135deg)}
-details.card[open]>summary{margin-bottom:10px}
-.small{font-size:13px;color:var(--muted);margin:4px 0}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.btn{min-height:48px;padding:0 18px;border-radius:14px;border:1px solid var(--line);background:var(--surf2);font-weight:650;font-size:15px}
-.btn.sm{min-height:44px;padding:0 14px;font-size:14px}
-.btn.primary{background:var(--accent);color:var(--accentInk);border-color:var(--accent)}
-.btn.ghost{background:transparent}
+/* controls */
+.btn{appearance:none;border:1px solid var(--line);background:var(--s1);border-radius:var(--r);min-height:32px;padding:0 10px;
+  font:600 11px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn:active{background:var(--s2)}
+.btn.pri{background:var(--inv);color:var(--invtx);border-color:var(--inv)}
+.btn.on{background:var(--inv);color:var(--invtx);border-color:var(--inv)}
 .btn:disabled{opacity:.45;cursor:default}
-.btn[aria-pressed="true"]{background:var(--accent);color:var(--accentInk);border-color:var(--accent)}
-label.field{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px;font-weight:650;color:var(--muted);margin:12px 0 6px}
-label.field output{color:var(--text);font-variant-numeric:tabular-nums}
-select,input[type=text],input[type=number]{width:100%;min-height:48px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--surf2);font-size:16px}
-input[type=range]{width:100%;min-height:36px;accent-color:var(--accent)}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
-.grid2 .wide{grid-column:1/-1}
+.btn.sm{min-height:26px;padding:0 8px;font-size:10px}
+.btn svg{width:12px;height:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--s1)}
+.seg>button{appearance:none;border:0;border-right:1px solid var(--line);background:transparent;min-height:30px;padding:0 9px;
+  font:600 10.5px/1 var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--tx2);cursor:pointer}
+.seg>button:last-child{border-right:0}
+.seg>button[aria-selected=true],.seg>button.on{background:var(--inv);color:var(--invtx)}
+select,input[type=text],input[type=number]{border:1px solid var(--line);background:var(--s1);border-radius:var(--r);min-height:30px;padding:0 6px}
+input[type=range]{accent-color:var(--tx);width:100%}
+.lbl{font:600 9.5px/1.1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--tx3)}
+.play{appearance:none;border:1px solid var(--line);background:var(--s1);border-radius:var(--r);width:26px;height:24px;display:inline-grid;place-items:center;cursor:pointer;padding:0}
+.play svg{width:10px;height:10px}
 
-/* ---------- 88-key map ---------- */
-.map-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}
-.map-head b{font-size:16px}
-.kbsvg{width:100%;height:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.kbsvg .kw{fill:var(--keyW);stroke:var(--keyLine);stroke-width:.6}
-.kbsvg .kb{fill:var(--keyB);stroke:var(--keyB);stroke-width:.4}
-.kbsvg .good{fill:var(--good)} .kbsvg .near{fill:var(--near)} .kbsvg .off{fill:var(--off)}
-.kbsvg .kb.good,.kbsvg .kb.near,.kbsvg .kb.off{stroke:var(--keyB);stroke-width:1.2}
-.kbsvg .prov{fill:var(--surf);stroke:var(--prov);stroke-width:1.6;stroke-dasharray:2 1.5}
-.kbsvg .selbar{fill:var(--accent)}
-.kbsvg .udot{fill:var(--near)}
-.kbsvg .klab{fill:var(--muted);font-size:7px;font-family:var(--f)}
-.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted);margin-top:8px}
-.legend span{display:inline-flex;align-items:center;gap:5px}
-.legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
-.legend i.p{background:transparent;outline:1.6px dashed var(--prov);outline-offset:-1.6px}
-.legend i.u{border-radius:50%;width:7px;height:7px;background:var(--near)}
-.progress{height:6px;border-radius:99px;background:var(--surf2);overflow:hidden;margin:2px 0 10px}
-.progress i{display:block;height:100%;background:var(--good);width:0;transition:width .3s}
+/* shell */
+.app{height:100vh;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+.top{display:flex;align-items:center;gap:6px;padding:6px;border-bottom:1px solid var(--line);background:var(--s1);min-width:0}
+.top .seg{flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+.top .seg>button{flex:1 1 0;min-width:0;padding:0 4px}
+@media (max-width:440px){.top .seg>button{letter-spacing:.02em;font-size:9.5px}.chip{max-width:22vw;padding:0 5px}.icon{width:28px}.top{gap:4px;padding:5px}}
+.chip{appearance:none;border:1px solid var(--line);background:var(--bg);border-radius:var(--r);min-height:30px;padding:0 8px;max-width:30vw;
+  display:flex;flex-direction:column;justify-content:center;align-items:flex-start;cursor:pointer;overflow:hidden}
+.chip b{font:600 11px/1.1 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.chip span{font:10px/1.1 var(--mono);color:var(--tx3);white-space:nowrap}
+.icon{appearance:none;border:1px solid var(--line);background:var(--s1);border-radius:var(--r);width:32px;height:30px;display:grid;place-items:center;cursor:pointer;padding:0;flex:none}
+.icon svg{width:16px;height:16px}
+.icon.on{background:var(--inv);color:var(--invtx);border-color:var(--inv)}
+main{min-height:0;min-width:0;padding:6px;position:relative}
+.view{display:none;height:100%;min-height:0;min-width:0;gap:6px}
+.app[data-tab=sweep] #v-sweep,.app[data-tab=tune] #v-tune,.app[data-tab=check] #v-check,.app[data-tab=oct] #v-oct,.app[data-tab=client] #v-client{display:grid}
 
-/* note history */
-.strikes{list-style:none;margin:0;padding:0}
-.strikes li{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
-.strikes li:first-child{border-top:0}
-.tag{font-size:12px;font-weight:700;padding:3px 8px;border-radius:8px;background:var(--surf2);text-align:center;min-width:64px}
-.tag.best{background:color-mix(in srgb,var(--good) 20%,transparent);color:var(--good)}
-.vals{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:14px;font-variant-numeric:tabular-nums}
-.play{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--surf2);color:var(--text)}
-.play svg{width:14px;height:14px}
-.play:disabled{opacity:.35}
+.pn{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;position:relative}
+.ph{display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid var(--line);min-height:26px;flex:none}
+.ph .lbl{flex:none}
+.ph .sp{flex:1}
+.ph .v{font:11px/1 var(--mono);color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pb{flex:1;min-height:0;position:relative}
+canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 
-/* ---------- thumb bar ---------- */
-.thumb{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:color-mix(in srgb, var(--bg) 90%, transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line)}
-.thumb-in{max-width:620px;margin:0 auto;display:grid;grid-template-columns:64px 1fr 96px 1fr 64px;gap:8px;align-items:center}
-.tb{min-height:64px;border-radius:18px;border:1px solid var(--line);background:var(--surf);display:grid;place-items:center;font-weight:650;font-size:14px;padding:0 6px;line-height:1.15;text-align:center}
-.tb svg{width:26px;height:26px}
-.tb[aria-pressed="true"]{background:var(--accent);color:var(--accentInk);border-color:var(--accent)}
-.mic{width:96px;height:72px;border-radius:24px;border:0;background:var(--text);color:var(--bg);display:grid;place-items:center;font-weight:750;font-size:14px;gap:2px;padding:6px 0}
-.mic svg{width:26px;height:26px}
-.mic[aria-pressed="true"]{background:var(--good);color:#04130c}
-.mic[aria-pressed="true"] .ring{animation:pulse 1.6s ease-out infinite}
-@keyframes pulse{0%{opacity:.9}70%{opacity:.25}100%{opacity:.9}}
+/* test bar */
+.testbar{display:flex;align-items:center;gap:6px;padding:5px 6px;border-top:1px solid var(--line);background:var(--s2);min-width:0;overflow-x:auto;scrollbar-width:none}
+.testbar .lbl{flex:none}
+.testbar select{min-height:28px;max-width:84px}
+.testbar .grp{display:flex;align-items:center;gap:6px;flex:none}
+.testbar input[type=range]{width:110px}
+.testbar output{font:11px var(--mono);min-width:48px}
+@media (max-width:440px){.testbar input[type=range]{width:64px}.testbar .grp>.lbl{display:none}.testbar output{min-width:40px}}
+.app[data-tab=client] .testbar{display:none}
+.testbar .tb-tune,.testbar .tb-check,.testbar .tb-oct{display:none}
+.app[data-tab=tune] .tb-tune,.app[data-tab=sweep] .tb-tune,.app[data-tab=check] .tb-check,.app[data-tab=oct] .tb-oct{display:flex}
 
-/* ---------- sheets ---------- */
-dialog.sheet{border:0;padding:0;margin:auto auto 0;width:min(640px,100%);max-height:88dvh;border-radius:22px 22px 0 0;background:var(--surf);color:var(--text);box-shadow:0 -10px 40px rgba(0,0,0,.35)}
-dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
-@media (min-width:700px){dialog.sheet{margin:auto;border-radius:22px}}
-.sheet-in{padding:16px 16px calc(20px + env(safe-area-inset-bottom));overflow:auto;max-height:88dvh}
-.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-.sheet-head h2{margin:0;font-size:20px}
-.plist{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
-.plist button{width:100%;min-height:60px;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surf2);text-align:left}
-.plist button b{display:block;font-size:16px}
-.plist button span{font-size:13px;color:var(--muted)}
-.plist button[aria-current="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
-.big-go{width:100%;min-height:64px;font-size:17px}
-.sep{height:1px;background:var(--line);margin:16px 0}
-.inline{display:flex;gap:8px}
-.inline input{flex:1}
-.notice{margin:8px 0 0;padding:12px 14px;border-radius:14px;background:color-mix(in srgb,var(--off) 12%, var(--surf));border:1px solid color-mix(in srgb,var(--off) 40%, var(--line))}
-.notice p{margin:4px 0}
-.notice[hidden]{display:none}
+/* thumb bar */
+.thumb{display:grid;grid-template-columns:1fr 1.2fr 1.2fr 1fr;gap:6px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--s1)}
+.thumb .btn{min-height:44px;font-size:11px}
+.app[data-tab=client] .thumb{display:none}
+.mic-dot{width:8px;height:8px;border-radius:50%;background:var(--tx3)}
+.btn.on .mic-dot{background:var(--bad)}
 
-/* ---------- check ---------- */
-.choices{list-style:none;margin:10px 0;padding:0;display:grid;gap:8px}
-.choice{width:100%;min-height:56px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surf2);text-align:left;display:block}
-.choice b{display:block;font-size:15px}
-.choice span{font-size:13px;color:var(--muted)}
-.choice[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
-.big-num{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}
-.big-num b{display:block;font-size:44px;font-weight:750;font-variant-numeric:tabular-nums;line-height:1}
-.big-num span{font-size:13px;color:var(--muted)}
-.verdict{font-weight:650;font-size:16px}
-.verdict.good{color:var(--good)}
-.empty{color:var(--muted);margin:8px 0}
-
-/* ---------- client ---------- */
-.client{display:grid;gap:12px}
-.hero{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.hero .card b{display:block;font-size:clamp(40px,11vw,64px);font-weight:750;line-height:1;font-variant-numeric:tabular-nums}
-.hero .card span{font-size:14px;color:var(--muted)}
-.hero .card .ba{display:flex;align-items:baseline;gap:8px;margin-top:6px;font-size:15px}
-.hero .card .ba s{color:var(--muted)}
-.hero .after b{color:var(--good)}
-.client-list{list-style:none;margin:0;padding:0}
-.client-list li{display:grid;grid-template-columns:56px 1fr 1fr auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
-.client-list li.playing{background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:10px}
-.cl-note{font-weight:750;font-size:17px}
-.cl-cell{display:flex;align-items:center;gap:8px;font-size:14px;font-variant-numeric:tabular-nums;min-width:0}
-.cl-cell .t{display:block;font-size:11px;color:var(--muted);font-weight:650}
-.present .top,.present .thumb,.present .tech-only{display:none!important}
-.present body,.present{--thumbH:0px}
-.present-bar{display:none}
-.present .present-bar{display:flex;justify-content:flex-end;padding:12px}
-.kbpair{display:grid;gap:4px}
-.kbpair .lab{font-size:12px;color:var(--muted);font-weight:650}
-
-/* ---------- debug ---------- */
-.debug{display:grid;gap:10px}
-.debug[hidden]{display:none}
-.dbg-c{width:100%;height:96px;display:block;border-radius:10px;background:var(--surf2)}
-.dbg-c.tall{height:150px}
-.dbg-c.sg{height:260px}
-.dbg-lab{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);font-weight:650;margin:2px 2px 4px}
-.dbg-lab span:last-child{font-family:var(--mono);font-weight:500}
-.dlog{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.dlog li{border:1px solid var(--line);border-radius:12px;padding:10px;font-size:13px;background:var(--surf2)}
-.dlog .h{display:flex;justify-content:space-between;gap:8px;font-weight:700;font-size:14px}
-.dlog .h .o.logged{color:var(--good)} .dlog .h .o.prov{color:var(--prov)} .dlog .h .o.ign{color:var(--muted)}
-.dlog p{margin:4px 0;color:var(--text)}
-.dlog .cb{display:grid;grid-template-columns:78px 1fr 40px;gap:8px;align-items:center;font-family:var(--mono);font-size:12px;margin:3px 0;color:var(--muted)}
-.dlog .cb.ch{color:var(--text);font-weight:700}
-.dlog .tr{position:relative;height:8px;border-radius:4px;background:var(--line)}
-.dlog .tr i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--muted)}
-.dlog .cb.ch .tr i{background:var(--good)}
-.dlog .tr u{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--text);text-decoration:none}
-.cbar{display:grid;grid-template-columns:44px 1fr 52px;gap:8px;align-items:center;font-family:var(--mono);font-size:12px;margin:2px 0}
-.cbar .tr{height:8px;border-radius:9px;background:var(--surf);position:relative;overflow:visible}
-.cbar .tr i{position:absolute;left:0;top:0;bottom:0;border-radius:9px;background:var(--muted)}
-.cbar.ch .tr i{background:var(--accent)}
-.cbar .tr u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text);text-decoration:none}
-.gates{color:var(--muted);font-size:12px}
-
-/* ---------- wide screens ---------- */
-@media (min-width:860px){
-  .tune{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}
-  .stage{position:sticky;top:76px}
-  .side{display:grid;gap:12px}
-  .note{font-size:clamp(150px,17vw,230px)}
+@media (orientation:landscape) and (max-height:600px){
+  .app{grid-template-columns:minmax(0,1fr) 76px;grid-template-rows:auto minmax(0,1fr) auto}
+  .top{grid-column:1}
+  main{grid-column:1;grid-row:2}
+  .testbar{grid-column:1;grid-row:3}
+  .thumb{grid-column:2;grid-row:1/span 3;grid-template-columns:1fr;grid-template-rows:repeat(4,1fr);border-top:0;border-left:1px solid var(--line);padding:6px calc(6px + env(safe-area-inset-right)) 6px 6px}
+  .thumb .btn{min-height:0;padding:0 4px;font-size:10px;white-space:normal;text-align:center}
+  .app[data-tab=client]{grid-template-columns:minmax(0,1fr)}
+  .top{padding:4px}
+  main{padding:4px}
 }
-@media (max-width:859px){ .side{display:grid;gap:12px} }
-@media (max-width:420px){
-  .top{gap:6px;padding-left:8px;padding-right:8px}
-  .seg button{padding:0 8px;min-width:0}
-  .chip{max-width:none;flex:1 1 auto;min-width:0;padding:6px 10px}
-  .chip span{display:none}
-  .seg{margin-left:0;flex:none}
-  .thumb-in{grid-template-columns:56px 1fr 88px 1fr 56px;gap:6px}
-  .mic{width:88px}
+
+/* ---------- TUNE ---------- */
+#v-tune{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto minmax(70px,20%);grid-template-areas:"banner" "stage" "keys" "hist"}
+#v-tune.dbg{grid-template-rows:auto minmax(150px,34%) auto minmax(0,1fr);grid-template-areas:"banner" "stage" "keys" "dgrid"}
+#v-tune .hist{grid-area:hist}
+#v-tune.dbg .hist{display:none}
+#v-tune:not(.dbg) .dgrid{display:none}
+.banner{grid-area:banner;display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--prov);color:var(--prov);border-radius:var(--r);font:600 11px/1.2 var(--sans)}
+.banner .sp{flex:1}
+.stage{grid-area:stage;container:stage/size}
+.keys{grid-area:keys}
+.dgrid{grid-area:dgrid}
+@media (orientation:landscape){
+  #v-tune{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"banner banner" "stage keys" "stage hist"}
+  #v-tune.dbg{grid-template-columns:minmax(280px,38%) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"banner banner" "stage dgrid" "keys dgrid"}
 }
-@media (prefers-reduced-motion: reduce){
-  *{animation:none!important;transition:none!important}
+.stg{position:absolute;inset:0;display:grid;grid-template-rows:auto auto auto minmax(28px,1fr) auto;gap:0}
+.status{display:flex;align-items:center;gap:10px;padding:0 10px;height:clamp(34px,13cqh,64px);border-bottom:1px solid var(--line);min-width:0}
+.status .word{font:700 clamp(13px,min(6.2cqh,5.4cqw),30px)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.status .why{font:clamp(10px,min(3.4cqh,3cqw),14px)/1.2 var(--mono);color:inherit;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.status .ring{width:clamp(18px,7cqh,34px);height:clamp(18px,7cqh,34px);flex:none}
+.status.s-listen{color:var(--tx3)}
+.status.s-measure{color:var(--prov);box-shadow:inset 0 -3px 0 var(--prov)}
+.status.s-settled{background:var(--inv);color:var(--invtx)}
+.status.s-prov{background:var(--prov);color:#fff}
+.status.s-ignored{color:var(--tx2)}
+.status.s-off{color:var(--tx3)}
+.read{display:grid;grid-template-columns:auto 1fr;align-items:end;gap:4px 14px;padding:4px 12px 0}
+.note{font:700 clamp(34px,min(27cqh,20cqw),170px)/.9 var(--sans);letter-spacing:-.02em;display:flex;align-items:flex-start}
+.note sup{font-size:.42em;margin-top:.08em;font-weight:600}
+.note sub{font-size:.4em;align-self:flex-end;color:var(--tx2);font-weight:600}
+.note.prov{color:var(--prov)}
+.note.dim{color:var(--tx3)}
+.cents{justify-self:end;text-align:right}
+.cents .big{font:600 clamp(26px,min(19cqh,14cqw),120px)/.9 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.cents .unit{font:600 clamp(10px,3.4cqh,15px)/1 var(--sans);color:var(--tx3);letter-spacing:.08em;text-transform:uppercase}
+.cents .sig{font:clamp(11px,min(4.2cqh,3.4cqw),18px)/1.2 var(--mono);color:var(--tx2)}
+.c-ok{color:var(--ok)}.c-near{color:var(--warn)}.c-off{color:var(--bad)}.c-prov{color:var(--prov)}.c-mute{color:var(--tx3)}
+.meterbox{padding:2px 8px 0}
+#meter{width:100%;height:clamp(30px,13cqh,70px);display:block}
+.wavebox{position:relative;border-top:1px solid var(--line);min-height:28px}
+.wavebox .wl{position:absolute;left:8px;top:4px;z-index:1;display:flex;gap:10px;align-items:baseline;pointer-events:none}
+.wavebox .wl .lbl{background:var(--s1)}
+.wavebox .wr{position:absolute;right:8px;top:3px;z-index:1;text-align:right;pointer-events:none;background:var(--s1);padding:0 2px}
+.wavebox .wr .rate{font:700 clamp(14px,min(7cqh,5cqw),30px)/1 var(--mono)}
+.wavebox .wr .rq{font:10px/1.2 var(--mono);color:var(--tx2)}
+.facts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--line)}
+.fact{padding:4px 8px;border-right:1px solid var(--line);min-width:0}
+.fact:last-child{border-right:0}
+.fact .v{font:600 clamp(11px,min(4.4cqh,3.2cqw),17px)/1.15 var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@container stage (max-height:230px){
+  .read{grid-template-columns:auto 1fr;padding-top:2px}
+  .meterbox{display:none}
+  .facts{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .facts .fact:nth-child(n+4){display:none}
 }
+@container stage (max-height:160px){ .wavebox{display:none} .stg{grid-template-rows:auto 1fr auto} }
+.kbsvg{display:block;width:100%;height:clamp(34px,7vh,60px)}
+.kbsvg rect{stroke:var(--line);stroke-width:.4}
+.kbsvg .w{fill:var(--s1)}.kbsvg .b{fill:var(--tx2)}
+.kbsvg .good.w{fill:color-mix(in srgb,var(--ok) 45%,var(--s1))}.kbsvg .good.b{fill:var(--ok)}
+.kbsvg .near.w{fill:color-mix(in srgb,var(--warn) 45%,var(--s1))}.kbsvg .near.b{fill:var(--warn)}
+.kbsvg .off.w{fill:color-mix(in srgb,var(--bad) 45%,var(--s1))}.kbsvg .off.b{fill:var(--bad)}
+.kbsvg .prov.w{fill:color-mix(in srgb,var(--prov) 40%,var(--s1))}.kbsvg .prov.b{fill:var(--prov)}
+.kbsvg .sample.w{fill:color-mix(in srgb,var(--tx3) 35%,var(--s1))}.kbsvg .sample.b{fill:var(--tx3)}
+.kbsvg .miss.w{fill:var(--s2)}.kbsvg .miss.b{fill:var(--s2)}
+.kbsvg .sel{stroke:var(--tx);stroke-width:1.6}
+.kbsvg .cur{stroke:var(--prov);stroke-width:2.2}
+.kbsvg .has{opacity:1}
+.kbsvg circle{fill:var(--tx)}
+.legend{display:flex;gap:10px;padding:3px 8px;font:10px var(--mono);color:var(--tx3);flex-wrap:wrap}
+.legend i{display:inline-block;width:8px;height:8px;margin-right:4px;vertical-align:-1px}
+.list{overflow:auto;flex:1;min-height:0}
+.row{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;padding:3px 8px;border-bottom:1px solid var(--line);font:11.5px/1.3 var(--mono)}
+.row .t{color:var(--tx3)}
+.row.dim{color:var(--tx3)}
+.row .tag{font:600 9.5px/1 var(--sans);letter-spacing:.07em;text-transform:uppercase;padding:2px 4px;border:1px solid currentColor;border-radius:2px}
+
+/* debug grid */
+.dgrid{display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);min-height:0}
+@media (orientation:landscape){.dgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.dgrid.has-focus{grid-template-columns:minmax(0,1fr)}
+.dgrid.has-focus>.pn:not(.focus){display:none}
+.dgrid .ph{cursor:pointer}
+.dgrid .ph .v{font-size:10px}
+.dgrid ul{list-style:none;margin:0;padding:0;overflow:auto;flex:1;font:10.5px/1.3 var(--mono)}
+.dgrid li{padding:3px 6px;border-bottom:1px solid var(--line)}
+.dgrid li b{font-weight:700}
+
+/* ---------- SWEEP ---------- */
+#v-sweep{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr);grid-template-areas:"shead" "snow" "smap" "scharts"}
+@media (orientation:landscape){#v-sweep{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"shead shead" "snow scharts" "smap scharts"}}
+.shead{grid-area:shead;display:flex;flex-direction:row;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 8px}
+.shead .stat{display:flex;flex-direction:column;gap:1px;min-width:52px}
+.shead .stat .v{font:600 14px/1 var(--mono)}
+.shead .sp{flex:1}
+.snow{grid-area:snow;container:snow/inline-size}
+.snow .nowg{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;padding:8px 10px;align-items:center}
+.snow .exp{font:700 clamp(30px,13cqw,64px)/.9 var(--sans)}
+.snow .exp small{display:block;font:600 10px/1 var(--sans);letter-spacing:.09em;color:var(--tx3);text-transform:uppercase;margin-bottom:4px}
+.snow .q{display:grid;grid-template-columns:repeat(3,auto);gap:2px 14px;justify-content:start}
+.snow .q .v{font:600 15px/1.1 var(--mono)}
+.dots{display:flex;gap:5px;margin-top:6px}
+.dots i{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--tx3)}
+.dots i.ok{background:var(--ok);border-color:var(--ok)}.dots i.weak{background:var(--warn);border-color:var(--warn)}.dots i.few{background:var(--tx3)}
+.smsg{padding:5px 10px;border-top:1px solid var(--line);font:11.5px/1.3 var(--mono);min-height:24px}
+.smsg.s-prov{color:var(--prov);box-shadow:inset 3px 0 0 var(--prov)}.smsg.s-ok{color:var(--ok)}.smsg.s-warn{color:var(--warn)}
+.smap{grid-area:smap}
+.scharts{grid-area:scharts;display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:6px;min-height:0}
+.stab{font:600 10px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;padding:3px 6px;border-radius:2px;border:1px solid currentColor}
+.stab.ok{color:var(--ok)}.stab.no{color:var(--warn)}.stab.lock{background:var(--inv);color:var(--invtx);border-color:var(--inv)}
+
+/* ---------- CHECK ---------- */
+#v-check{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1.3fr) minmax(0,1fr);grid-template-areas:"cnote" "ctiles" "cres" "chist"}
+@media (orientation:landscape){#v-check{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"cnote cres" "ctiles cres" "chist cres"}}
+.cnote{grid-area:cnote}
+.cnote .stp{display:flex;align-items:center;gap:6px;padding:6px 8px}
+.cnote .stp .nm{font:700 22px/1 var(--sans);min-width:56px;text-align:center}
+.ctiles{grid-area:ctiles;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.tile{appearance:none;text-align:left;border:1px solid var(--line);background:var(--s1);border-radius:var(--r);padding:6px 8px;cursor:pointer;min-width:0;display:grid;gap:2px}
+.tile .tn{font:700 15px/1 var(--sans)}
+.tile .tl{font:11px/1.2 var(--mono);color:var(--tx2)}
+.tile .tr{font:600 12px/1.2 var(--mono)}
+.tile[aria-pressed=true]{border-color:var(--tx);box-shadow:inset 0 0 0 1px var(--tx)}
+.tile:disabled{opacity:.4}
+.cres{grid-area:cres}
+.cres .pb{display:grid;grid-template-rows:auto minmax(40px,1fr) auto auto}
+.cnum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line)}
+.cnum>div{padding:6px 8px;border-right:1px solid var(--line)}.cnum>div:last-child{border-right:0}
+.cnum .v{font:700 clamp(16px,4.5vmin,30px)/1.05 var(--mono)}
+.cverdict{padding:6px 8px;font:600 12px/1.3 var(--sans);border-top:1px solid var(--line)}
+#checkGauge{width:100%;height:44px;display:block;border-top:1px solid var(--line)}
+.chist{grid-area:chist}
+
+/* ---------- OCTAVE ---------- */
+#v-oct{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) minmax(56px,.45fr);grid-template-areas:"ohead" "opairs" "owave" "olog"}
+@media (orientation:landscape){#v-oct{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"ohead owave" "opairs owave" "olog olog"}}
+.ohead{grid-area:ohead;container:ohead/inline-size}
+.ohead .og{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;padding:8px 10px;align-items:end}
+.ohead .dy{font:700 clamp(26px,10cqw,56px)/.95 var(--sans)}
+.ohead .w{justify-self:end;text-align:right}
+.ohead .w .big{font:700 clamp(28px,11cqw,64px)/.9 var(--mono);letter-spacing:-.03em}
+#octScale{width:100%;height:56px;display:block;border-top:1px solid var(--line)}
+.opairs{grid-area:opairs}
+.otab{display:grid;grid-template-columns:auto minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) auto;font:12px/1.3 var(--mono)}
+.olog .list{overflow:auto}.olog .row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:10px;padding:4px 8px;font:11px/1.3 var(--mono);border-bottom:1px solid var(--line)}.olog .row.empty{display:block;color:var(--tx3)}
+.otab>div{padding:5px 8px;border-bottom:1px solid var(--line)}
+.otab .h{font:600 9.5px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--tx3)}
+.owave{grid-area:owave}
+.olog{grid-area:olog}
+.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px;color:var(--tx3);font:12px/1.4 var(--sans)}
+
+/* ---------- CLIENT ---------- */
+#v-client{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"khead" "kstats" "kplot" "kplay"}
+@media (orientation:landscape){#v-client{grid-template-columns:minmax(0,1fr) minmax(220px,34%);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"khead kstats" "kplot kstats" "kplay kplay"}}
+.khead{grid-area:khead;display:flex;flex-direction:row;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 8px}
+.khead h2{margin:0;font:700 15px/1.1 var(--sans);flex:1;min-width:120px}
+.khead h2 small{display:block;font:11px/1.2 var(--mono);color:var(--tx3);font-weight:400}
+.kstats{grid-area:kstats;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-content:start}
+@media (orientation:landscape){.kstats{grid-template-columns:minmax(0,1fr)}}
+.kstat{padding:6px 8px}
+.kstat .v{font:700 clamp(18px,5vmin,34px)/1 var(--mono)}
+.kstat .s{font:11px/1.2 var(--mono);color:var(--tx2)}
+.kstat .s s{color:var(--tx3)}
+.kplot{grid-area:kplot}
+.kplay{grid-area:kplay}
+.kplay .kbsvg{height:clamp(44px,10vh,90px)}
+.kplay .kbsvg rect{cursor:pointer}
+.app.present .top,.app.present .testbar,.app.present .thumb{display:none}
+.app.present{grid-template-rows:0 minmax(0,1fr) 0 0}
+.present-only{display:none}.app.present .present-only{display:inline-flex}
+.app.present .tech-only{display:none}
+
+/* sheets */
+dialog{border:1px solid var(--line);border-radius:var(--r);background:var(--s1);color:var(--tx);padding:0;max-width:min(520px,94vw);width:100%;max-height:88dvh}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.sh{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.sh h2{margin:0;font:700 12px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;flex:1}
+.sbody{padding:10px;display:grid;gap:10px;overflow:auto;max-height:calc(88dvh - 50px)}
+.fl{display:grid;gap:4px}
+.fl .rowx{display:flex;gap:6px;align-items:center}
+.fl .rowx>input,.fl .rowx>select{flex:1}
+.plist{display:grid;gap:4px}
+.plist button{appearance:none;text-align:left;border:1px solid var(--line);background:var(--s1);border-radius:var(--r);padding:6px 8px;cursor:pointer;font:12px var(--sans)}
+.plist button.cur{border-color:var(--tx)}
+.plist small{display:block;color:var(--tx3);font:10.5px var(--mono)}
+.note-s{font:11px/1.4 var(--mono);color:var(--tx2);margin:0}
+.notice{position:absolute;left:6px;right:6px;top:6px;z-index:5;background:var(--s1);border:1px solid var(--warn);border-radius:var(--r);padding:8px 10px;font:12px/1.35 var(--sans)}
+.notice p{margin:0 0 6px}
 </style>
 </head>
 <body>
+<div class="app" id="app" data-tab="tune">
 <header class="top">
-  <button class="chip" id="pianoChip" aria-haspopup="dialog" aria-label="Piano and visit"><b id="chipName">Piano</b><span id="chipVisit"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button class="chip" id="pianoChip" aria-haspopup="dialog" aria-label="Piano and visit"><b id="chipName">Piano</b><span id="chipVisit"></span></button>
   <div class="seg" role="tablist" aria-label="Screens">
-    <button role="tab" id="tb-tune" data-tab="tune" aria-controls="tab-tune" aria-selected="true">Tune</button>
-    <button role="tab" id="tb-check" data-tab="check" aria-controls="tab-check" aria-selected="false">Check</button>
-    <button role="tab" id="tb-client" data-tab="client" aria-controls="tab-client" aria-selected="false">Client</button>
+    <button role="tab" id="tb-sweep" data-tab="sweep" aria-selected="false">Sweep</button>
+    <button role="tab" id="tb-tune" data-tab="tune" aria-selected="true">Tune</button>
+    <button role="tab" id="tb-check" data-tab="check" aria-selected="false">Check</button>
+    <button role="tab" id="tb-oct" data-tab="oct" aria-selected="false">Oct</button>
+    <button role="tab" id="tb-client" data-tab="client" aria-selected="false">Client</button>
   </div>
-  <button class="icon" id="btnSettings" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+  <button class="icon" id="btnDebug" aria-pressed="false" aria-label="Debug panels" title="Debug panels"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18l4-6 4 3 5-9 5 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+  <button class="icon" id="btnSettings" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
 </header>
 
-<main>
+<main id="main">
 <div id="micMsg" class="notice" role="alert" hidden>
-  <p><b>The microphone isn't available on this page.</b></p>
-  <p>Inside claude.ai the page can't use the microphone. Download the file and open it in Chrome or Safari, or serve it from localhost or any https address. Meanwhile, use the test piano or a recording.</p>
-  <div class="row"><button class="btn sm" id="micMsgDemo">Open the test piano</button><button class="btn sm ghost" id="micMsgClose">Close</button></div>
+  <p><b>The microphone isn't available on this page.</b> Inside claude.ai the page can't use the microphone. Download the file and open it in Chrome or Safari, or serve it from localhost or https. The test bar below plays the built-in test piano.</p>
+  <button class="btn sm" id="micMsgClose">Close</button>
 </div>
 
-<section id="tab-tune" class="view tune" role="tabpanel" aria-labelledby="tb-tune">
-  <h1 class="vh">Tune</h1>
-  <div class="stage idle" id="tuner">
-    <div class="stage-top">
-      <span class="mode" id="modeTxt"><i></i><span id="lockBadge">Auto note</span></span>
-      <span class="state" id="stateTag" role="status" aria-live="polite">Ready</span>
-    </div>
-    <div class="readout">
-      <div class="note" id="noteName" aria-label="No note yet"><span id="noteMain">–</span><span class="acc" id="noteAcc"></span><sub id="noteOct"></sub><span class="q" id="noteQ"></span></div>
-      <div class="cents"><b id="centsTxt">—</b><small>cents</small></div>
-    </div>
-    <svg class="meter" id="meter" viewBox="0 0 360 74" role="img" aria-label="Cents meter, flat to the left, sharp to the right"></svg>
-    <canvas class="strobe" id="strobe" aria-hidden="true"></canvas>
-    <div class="facts"><span class="u" id="unisonTxt"></span><span class="small" id="confTxt"></span></div>
-    <p id="status" class="status" role="status" aria-live="polite">Tap Listen, or open the test piano below.</p>
-    <div class="hint" id="checkHint" hidden><span id="checkHintTxt"></span><button class="btn sm" id="checkHintGo">Check</button><button class="btn sm ghost" id="checkHintX" aria-label="Hide this suggestion">Hide</button></div>
+<!-- SWEEP: sampling pass (before = inharmonicity measurement) -->
+<section class="view" id="v-sweep" aria-label="Sampling pass">
+  <div class="pn shead">
+    <div class="seg" id="swPass"><button data-pass="before" class="on">Before · measure B</button><button data-pass="after">After</button></div>
+    <div class="stat"><span class="lbl">Keys</span><span class="v" id="swCount">0/88</span></div>
+    <div class="stat"><span class="lbl">Time</span><span class="v" id="swTime">0:00</span></div>
+    <div class="stat"><span class="lbl">Strikes/key</span><span class="v" id="swSpk">–</span></div>
+    <span class="sp"></span>
+    <button class="btn sm" id="swRestart">Restart</button>
+    <button class="btn sm" id="swRedo" hidden>Redo weak</button>
   </div>
-
-  <div class="side">
-    <div class="card">
-      <div class="map-head"><b>Keys</b><span class="small tnum" id="kbSummary"></span></div>
-      <div class="progress" aria-hidden="true"><i id="kbProg"></i></div>
-      <svg class="kbsvg" id="kb" role="group" aria-label="88-key map. Tap a key to select it."></svg>
-      <div class="legend"><span><i style="background:var(--good)"></i>In tune</span><span><i style="background:var(--near)"></i>Close</span><span><i style="background:var(--off)"></i>Off</span><span><i class="p"></i>Strike again</span><span><i class="u"></i>Unison beating</span></div>
+  <div class="pn snow">
+    <div class="ph"><span class="lbl">Now</span><span class="sp"></span><span class="v" id="swNowState">waiting for a strike</span></div>
+    <div class="nowg">
+      <div class="exp"><small>Strike</small><span id="swExp">A0</span><div class="dots" id="swDots"></div></div>
+      <div class="q">
+        <span class="lbl">Partials</span><span class="lbl">ln B ± σ</span><span class="lbl">Fit</span>
+        <span class="v" id="swParts">–</span><span class="v" id="swLnB">–</span><span class="v" id="swFit">–</span>
+      </div>
     </div>
-
-    <section class="card debug" id="debugPanel" hidden aria-label="Debug view">
-      <div class="card-head"><h2>Debug</h2><span class="small" id="dbgRate"></span></div>
-      <div><div class="dbg-lab"><span>Raw input</span><span id="dbgRawLab"></span></div><canvas class="dbg-c" id="dbgRaw"></canvas></div>
-      <div><div class="dbg-lab"><span id="dbgFiltName">Filtered</span><span id="dbgFiltLab"></span></div><canvas class="dbg-c" id="dbgFilt"></canvas></div>
-      <div><div class="dbg-lab"><span>Spectrum, with the note's partials marked</span><span id="dbgSpecLab"></span></div><canvas class="dbg-c tall" id="dbgSpec"></canvas></div>
-      <div><div class="dbg-lab"><span>Spectrogram, lines at each key's fundamental</span><span id="dbgSgLab"></span></div><canvas class="dbg-c sg" id="dbgSg"></canvas></div>
-      <div><div class="dbg-lab"><span>Partials of the last strike</span><span id="dbgPartLab"></span></div><canvas class="dbg-c tall" id="dbgPart"></canvas><p class="small" id="dbgPartTxt"></p></div>
-      <div><div class="dbg-lab"><span>Inharmonicity across this piano</span><span id="dbgCurveLab"></span></div><canvas class="dbg-c tall" id="dbgCurve"></canvas><p class="small" id="dbgCurveTxt"></p></div>
-      <div><div class="dbg-lab"><span>Onset strength, last 4 seconds</span><span id="dbgFluxLab"></span></div><canvas class="dbg-c" id="dbgFlux"></canvas></div>
-      <div><div class="dbg-lab"><span>Decisions, newest first</span><span></span></div><ul class="dlog" id="dbgLog"><li class="small">Strike a key. Each sound that starts is listed here with the candidate keys the model weighed and why it was logged or ignored.</li></ul></div>
-    </section>
-
-    <details class="card" id="noteCardBox">
-      <summary><span>History for <span id="cardTitle">A4</span></span><span class="small" id="cardCount"></span></summary>
-      <p class="small" id="cardSub"></p>
-      <ul class="strikes" id="cardList"></ul>
-      <div class="row" style="margin-top:10px"><button class="btn sm" id="cardLock">Lock</button></div>
-    </details>
-
-    <details class="card tech-only" id="demoBox">
-      <summary>Test piano</summary>
-      <div class="grid2">
-        <div><label class="field" for="demoNote">Note</label><select id="demoNote"></select></div>
-        <div><label class="field" for="demoStrings">Strings</label>
-          <select id="demoStrings"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></div>
-        <div class="wide"><label class="field" for="demoOff">How far off<output id="demoOffOut" for="demoOff"></output></label>
-          <input type="range" id="demoOff" min="-30" max="30" step="0.5"></div>
-        <div class="wide"><label class="field" for="demoSpread">Unison spread<output id="demoSpreadOut" for="demoSpread"></output></label>
-          <input type="range" id="demoSpread" min="0" max="8" step="0.1"></div>
-      </div>
-      <div class="row" style="margin-top:12px"><button class="btn primary" id="demoStrike">Strike</button><button class="btn" id="demoCloser">Tune it closer</button><button class="btn" id="demoNext">Next key</button></div>
-      <p class="small" style="margin-top:14px">Sounds that should be ignored</p>
-      <div class="row">
-        <button class="btn sm" data-noise="hum">Hum</button>
-        <button class="btn sm" data-noise="whistle">Whistle</button>
-        <button class="btn sm" data-noise="knock">Knock</button>
-        <button class="btn sm" data-noise="voice">Voice</button>
-      </div>
-      <p class="small" style="margin-top:14px">Or play a recording into it</p>
-      <div class="row">
-        <button class="btn sm" id="btnRecord">Record now</button>
-        <button class="btn sm" id="btnLoad">Load a recording</button>
-        <button class="btn sm" id="btnStop">Stop sound</button>
-      </div>
-      <input type="file" id="fileLoad" class="vh" accept="audio/*" tabindex="-1" aria-hidden="true">
-      <input type="file" id="fileRecord" class="vh" accept="audio/*" capture tabindex="-1" aria-hidden="true">
-    </details>
+    <div class="smsg" id="swMsg">Strike each key once from A0 up, firmly, and let it ring about 2 seconds. The pass stays on a key until its inharmonicity reading is good.</div>
+  </div>
+  <div class="pn smap">
+    <div class="ph"><span class="lbl">Keys</span><span class="sp"></span><span class="legend"><span><i style="background:var(--ok)"></i>good</span><span><i style="background:var(--warn)"></i>weak</span><span><i style="background:var(--tx3)"></i>sample only</span><span><i style="background:var(--s2);outline:1px solid var(--line)"></i>missing</span></span></div>
+    <svg class="kbsvg" id="swKb" role="img" aria-label="Keys sampled in this pass"></svg>
+  </div>
+  <div class="scharts">
+    <div class="pn"><div class="ph"><span class="lbl">Inharmonicity B</span><span class="sp"></span><span class="v" id="swBTxt"></span></div><div class="pb"><canvas class="fill" id="swB"></canvas></div></div>
+    <div class="pn"><div class="ph"><span class="lbl">Tuning curve</span><span class="stab no" id="swStab">settling</span><span class="sp"></span><span class="v" id="swCTxt"></span><button class="btn sm pri" id="swLock">Lock curve</button></div><div class="pb"><canvas class="fill" id="swC"></canvas></div></div>
   </div>
 </section>
 
-<section id="tab-check" class="view" role="tabpanel" aria-labelledby="tb-check" hidden>
-  <div class="tune">
-    <div class="card">
-      <h2 style="font-size:20px;margin:0 0 4px">Check intervals</h2>
-      <p class="small">Pick the note you just tuned, then an interval below it. Strike both notes together and let them ring for a second or more.</p>
-      <label class="field" for="checkNote">Note just tuned</label>
-      <select id="checkNote"></select>
-      <ul class="choices" id="checkList"></ul>
-    </div>
-    <div class="side">
-      <div class="card" id="checkResult"></div>
-      <details class="card tech-only">
-        <summary>Test piano for checks</summary>
-        <label class="field" for="checkOff">Upper note off by<output id="checkOffOut" for="checkOff"></output></label>
-        <input type="range" id="checkOff" min="-5" max="5" step="0.5">
-        <div class="row" style="margin-top:8px"><button class="btn primary" id="checkDemo">Strike both</button></div>
-      </details>
+<!-- TUNE -->
+<section class="view" id="v-tune" aria-label="Tune">
+  <div class="banner" id="curveBanner" hidden><span id="curveBannerTxt">Tuning curve not locked. Run the before pass first so targets come from this piano.</span><span class="sp"></span><button class="btn sm" id="bannerGo">Sweep</button></div>
+  <div class="pn stage" id="stage">
+    <div class="stg">
+      <div class="status s-listen" id="status" role="status" aria-live="polite">
+        <svg class="ring" id="ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="4"/><circle id="ringArc" cx="18" cy="18" r="15" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="0 100" transform="rotate(-90 18 18)" pathLength="100"/></svg>
+        <span class="word" id="stWord">Listening</span>
+        <span class="why" id="stWhy">Mic off · use the test bar or tap MIC</span>
+      </div>
+      <div class="read">
+        <div class="note dim" id="noteBig"><span id="noteMain">–</span><sup id="noteAcc"></sup><sub id="noteOct"></sub></div>
+        <div class="cents"><div class="big c-mute" id="centsTxt">—</div><div class="sig" id="centsSig"><span class="unit">cents</span></div></div>
+      </div>
+      <div class="meterbox"><svg id="meter" viewBox="0 0 360 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+      <div class="wavebox" id="tuneWaveBox">
+        <div class="wl"><span class="lbl" id="tuneWaveLbl">Beat wave · unison</span></div>
+        <div class="wr"><div class="rate" id="tuneRate">–</div><div class="rq" id="tuneRateQ"></div></div>
+        <canvas class="fill" id="tuneWave"></canvas>
+      </div>
+      <div class="facts">
+        <div class="fact"><div class="lbl">Unison</div><div class="v" id="fUni">–</div></div>
+        <div class="fact"><div class="lbl">p(strike)</div><div class="v" id="fP">–</div></div>
+        <div class="fact"><div class="lbl">Partial</div><div class="v" id="fK">–</div></div>
+        <div class="fact"><div class="lbl">Target</div><div class="v" id="fT">–</div></div>
+        <div class="fact"><div class="lbl">Ring</div><div class="v" id="fRing">–</div></div>
+      </div>
     </div>
   </div>
+  <div class="pn keys">
+    <div class="ph"><span class="lbl">Visit</span><span class="v" id="kbSummary"></span><span class="sp"></span><span class="legend"><span><i style="background:var(--ok)"></i>≤1.5c</span><span><i style="background:var(--warn)"></i>≤5c</span><span><i style="background:var(--bad)"></i>&gt;5c</span></span></div>
+    <svg class="kbsvg" id="kb" role="img" aria-label="Keys measured this visit"></svg>
+  </div>
+  <div class="pn hist">
+    <div class="ph"><span class="lbl" id="histTitle">Key</span><span class="v" id="histSub"></span><span class="sp"></span><button class="btn sm" id="cardLock">Lock key</button></div>
+    <div class="list" id="histList"></div>
+  </div>
+  <section class="dgrid" id="debugPanel" aria-label="Debug panels">
+    <div class="pn" data-p="raw"><div class="ph"><span class="lbl">Raw</span><span class="sp"></span><span class="v" id="dbgRawLab"></span></div><div class="pb"><canvas class="fill" id="dbgRaw"></canvas></div></div>
+    <div class="pn" data-p="filt"><div class="ph"><span class="lbl">Band-passed</span><span class="sp"></span><span class="v" id="dbgFiltLab"></span><span hidden id="dbgFiltName"></span></div><div class="pb"><canvas class="fill" id="dbgFilt"></canvas></div></div>
+    <div class="pn" data-p="spec"><div class="ph"><span class="lbl">Spectrum</span><span class="sp"></span><span class="v" id="dbgSpecLab"></span></div><div class="pb"><canvas class="fill" id="dbgSpec"></canvas></div></div>
+    <div class="pn" data-p="sg"><div class="ph"><span class="lbl">Spectrogram</span><span class="sp"></span><span class="v" id="dbgSgLab"></span></div><div class="pb"><canvas class="fill" id="dbgSg"></canvas></div></div>
+    <div class="pn" data-p="part"><div class="ph"><span class="lbl">Partials</span><span class="sp"></span><span class="v" id="dbgPartLab"></span><span hidden id="dbgPartTxt"></span></div><div class="pb"><canvas class="fill" id="dbgPart"></canvas></div></div>
+    <div class="pn" data-p="curve"><div class="ph"><span class="lbl">B / curve</span><span class="sp"></span><span class="v" id="dbgCurveLab"></span><span hidden id="dbgCurveTxt"></span></div><div class="pb"><canvas class="fill" id="dbgCurve"></canvas></div></div>
+    <div class="pn" data-p="flux"><div class="ph"><span class="lbl">Onset flux</span><span class="sp"></span><span class="v" id="dbgFluxLab"></span><span class="v" id="dbgRate"></span></div><div class="pb"><canvas class="fill" id="dbgFlux"></canvas></div></div>
+    <div class="pn" data-p="log"><div class="ph"><span class="lbl">Decisions</span></div><ul id="dbgLog"></ul></div>
+  </section>
 </section>
 
-<section id="tab-client" class="view client" role="tabpanel" aria-labelledby="tb-client" hidden>
-  <div class="present-bar"><button class="btn" id="presentOff">Back to tuning</button></div>
-  <div>
-    <h2 id="clientTitle" style="font-size:clamp(26px,6vw,40px);margin:4px 0 2px">Before and after</h2>
-    <p class="small" id="clientSub" style="font-size:15px"></p>
+<!-- CHECK -->
+<section class="view" id="v-check" aria-label="Check intervals">
+  <div class="pn cnote">
+    <div class="stp"><span class="lbl">Upper</span><button class="btn sm" id="chkPrev" aria-label="Previous note">◀</button><span class="nm" id="chkName">A4</span><button class="btn sm" id="chkNext" aria-label="Next note">▶</button><select id="checkNote" aria-label="Note"></select><span class="sp" style="flex:1"></span><span class="v mono" id="chkMeta" style="color:var(--tx3);font-size:11px"></span></div>
+    <svg class="kbsvg" id="chkKb" style="height:28px" aria-hidden="true"></svg>
   </div>
-  <div class="row tech-only"><label class="vh" for="clientVisit">Visit</label><select id="clientVisit" style="flex:1;min-width:180px"></select><button class="btn" id="presentOn">Show to client</button></div>
-  <div id="clientSummary"></div>
-  <div class="card" id="clientMapCard" hidden>
-    <div class="kbpair"><span class="lab">Before</span><svg class="kbsvg" id="kbBefore" aria-hidden="true"></svg><span class="lab">After</span><svg class="kbsvg" id="kbAfter" aria-hidden="true"></svg></div>
+  <div class="ctiles" id="checkTiles"></div>
+  <div class="pn cres">
+    <div class="ph"><span class="lbl" id="chkResTitle">Result</span><span class="sp"></span><span class="v" id="chkResSub">strike both notes together</span></div>
+    <div class="pb">
+      <div class="cnum">
+        <div><div class="lbl">Expected</div><div class="v" id="chkExp">–</div></div>
+        <div><div class="lbl">Heard</div><div class="v" id="chkHeard">–</div></div>
+        <div><div class="lbl">Confidence</div><div class="v" id="chkConf">–</div></div>
+      </div>
+      <div class="wavebox" style="border-top:0">
+        <div class="wl"><span class="lbl">Beat wave · coincident partial</span><span class="lbl" style="color:var(--tx3)">— dashed: expected</span></div>
+        <canvas class="fill" id="checkWave"></canvas>
+      </div>
+      <svg id="checkGauge" viewBox="0 0 360 44" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="cverdict" id="chkVerdict">Pick an interval, then strike both notes together and let them ring.</div>
+    </div>
   </div>
-  <div class="row"><button class="btn primary big-go" id="playAll">Play all, before then after</button></div>
-  <div class="card"><ul class="client-list" id="clientList"></ul></div>
+  <div class="pn chist"><div class="ph"><span class="lbl">Checks this visit</span><span class="sp"></span><span class="v">heard ÷ expected</span></div><div class="pb"><canvas class="fill" id="checkChart"></canvas></div></div>
+</section>
+
+<!-- OCTAVE -->
+<section class="view" id="v-oct" aria-label="Octave width">
+  <div class="pn ohead">
+    <div class="ph"><span class="lbl">Octave</span><span class="stab no" id="octStage">no octave yet</span><span class="sp"></span><span class="v" id="octConf"></span></div>
+    <div class="og">
+      <div class="dy" id="octName">–</div>
+      <div class="w"><div class="big" id="octWidth">—</div><div class="sig mono" id="octSig" style="font-size:12px;color:var(--tx2)">cents wide vs pure 2:1</div></div>
+    </div>
+    <svg id="octScale" viewBox="0 0 360 56" preserveAspectRatio="none" aria-hidden="true"></svg>
+  </div>
+  <div class="pn opairs"><div class="ph"><span class="lbl">Coincident partials</span><span class="sp"></span><span class="v" id="octVerdict"></span></div>
+    <div class="otab" id="octPairs"></div></div>
+  <div class="pn owave"><div class="ph"><span class="lbl" id="octWaveLbl">Beat wave</span><span class="sp"></span><span class="v" id="octRate"></span></div><div class="pb"><canvas class="fill" id="octWave"></canvas><div class="empty" id="octEmpty">Strike two notes an octave apart together on the Tune screen or here. The app recognises the octave and shows how wide it is.</div></div></div>
+  <div class="pn olog"><div class="ph"><span class="lbl">Octaves this session</span></div><div class="list" id="octList"></div></div>
+</section>
+
+<!-- CLIENT -->
+<section class="view" id="v-client" aria-label="Client view">
+  <div class="pn khead">
+    <h2><span id="clientTitle">Piano</span><small id="clientSub"></small></h2>
+    <select id="clientVisit" class="tech-only" aria-label="Visit"></select>
+    <div class="seg" id="kMode"><button data-mode="before">Before</button><button data-mode="after">After</button><button data-mode="both" class="on">Before → after</button></div>
+    <button class="btn sm" id="playAll">Play all</button>
+    <button class="btn sm tech-only" id="presentOn">Show client</button>
+    <button class="btn sm present-only" id="presentOff">Done</button>
+  </div>
+  <div class="kstats" id="clientStats"></div>
+  <div class="pn kplot"><div class="ph"><span class="lbl">Each note vs this piano's tuning curve</span><span class="sp"></span><span class="legend"><span>○ before</span><span>● after</span><span>— curve</span></span></div><div class="pb"><canvas class="fill" id="clientPlot"></canvas><div class="empty" id="clientEmpty" hidden>No measurements in this visit yet. Run the before pass on the Sweep screen.</div></div></div>
+  <div class="pn kplay"><div class="ph"><span class="lbl">Tap a key to hear it</span><span class="sp"></span><span class="v" id="kNow"></span></div><svg class="kbsvg" id="kbPlay" role="img" aria-label="Keyboard: tap a key to hear its before and after recording"></svg></div>
 </section>
 </main>
 
-<nav class="thumb" id="sources" aria-label="Tuning controls">
-  <div class="thumb-in">
-    <button class="tb" id="prevNote" aria-label="Previous key, locks it"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-    <button class="tb" id="lockBtn" aria-pressed="false">Lock key</button>
-    <button class="mic" id="btnMic" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="ring" x="8.5" y="3" width="7" height="12" rx="3.5" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="micLab">Listen</span></button>
-    <button class="tb" id="btnDebug" aria-pressed="false">Debug</button>
-    <button class="tb" id="nextNote" aria-label="Next key, locks it"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-  </div>
-</nav>
+<!-- test piano bar -->
+<div class="testbar" id="testBar" aria-label="Test piano">
+  <span class="lbl">Test</span>
+  <div class="grp tb-tune"><select id="demoNote" aria-label="Test note"></select><button class="btn sm pri" id="demoStrike">Strike</button><button class="btn sm" id="demoCloser">Closer</button><button class="btn sm" id="demoNext">Next</button><button class="btn sm" id="demoMore">More…</button></div>
+  <div class="grp tb-check"><span class="lbl">Upper off</span><input type="range" id="checkOff" min="-6" max="6" step="0.5" value="2"><output id="checkOffOut">+2.0 c</output><button class="btn sm pri" id="checkDemo">Strike both</button></div>
+  <div class="grp tb-oct"><select id="octNote" aria-label="Lower note"></select><span class="lbl">Width</span><input type="range" id="octOff" min="-6" max="6" step="0.5" value="1"><output id="octOffOut">+1.0 c</output><button class="btn sm pri" id="octDemo">Strike octave</button></div>
+</div>
 
-<dialog class="sheet" id="pianoSheet" aria-labelledby="pianoSheetTitle">
-  <div class="sheet-in">
-    <div class="sheet-head"><h2 id="pianoSheetTitle">Which piano?</h2><button class="icon" id="pianoSheetX" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div>
-    <button class="btn primary big-go" id="continueBtn">Continue</button>
-    <p class="small" id="continueSub" style="text-align:center"></p>
-    <div class="sep"></div>
-    <label class="field" for="newPianoName">New piano</label>
-    <div class="inline"><input type="text" id="newPianoName" maxlength="80" placeholder="Client name or piano, e.g. Smith, Steinway B" enterkeyhint="go"><button class="btn primary" id="pianoAdd">Start</button></div>
-    <h3 style="margin:18px 0 0;font-size:15px">Recent pianos</h3>
-    <ul class="plist" id="pianoList"></ul>
-    <div class="sep"></div>
-    <p class="small" id="visitInfo"></p>
-    <button class="btn" id="newVisit">Start a new visit for this piano</button>
-    <div id="newVisitConfirm" hidden>
-      <p>Start a new visit? Before and after start fresh. Earlier visits stay saved.</p>
-      <div class="row"><button class="btn primary" id="newVisitYes">Start new visit</button><button class="btn" id="newVisitNo">Cancel</button></div>
+<nav class="thumb" id="sources" aria-label="Controls">
+  <button class="btn" id="prevNote" aria-label="Previous key">◀ Key</button>
+  <button class="btn" id="lockBtn" aria-pressed="false">Auto</button>
+  <button class="btn" id="btnMic" aria-pressed="false"><span class="mic-dot"></span><span id="micLab">Mic</span></button>
+  <button class="btn" id="nextNote" aria-label="Next key">Key ▶</button>
+</nav>
+</div>
+
+<!-- sheets -->
+<dialog id="demoSheet" aria-label="Test piano">
+  <div class="sh"><h2>Test piano</h2><button class="btn sm" id="demoSheetX">Close</button></div>
+  <div class="sbody">
+    <div class="fl"><span class="lbl">Strings</span><select id="demoStrings"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option></select></div>
+    <div class="fl"><span class="lbl">Off by <output id="demoOffOut" class="mono">+8.0 c</output></span><input type="range" id="demoOff" min="-30" max="30" step="0.5" value="8"></div>
+    <div class="fl"><span class="lbl">Unison spread <output id="demoSpreadOut" class="mono">3.0 c</output></span><input type="range" id="demoSpread" min="0" max="8" step="0.1" value="3"></div>
+    <div class="fl"><span class="lbl">Not piano sounds</span><div class="rowx" style="flex-wrap:wrap">
+      <button class="btn sm" data-noise="hum">Hum</button><button class="btn sm" data-noise="whistle">Whistle</button><button class="btn sm" data-noise="knock">Knock</button><button class="btn sm" data-noise="voice">Voice</button></div></div>
+    <div class="fl"><span class="lbl">Recording</span><div class="rowx"><button class="btn sm" id="btnRecord">Record</button><button class="btn sm" id="btnLoad">Load file</button><button class="btn sm" id="btnStop">Stop</button></div>
+      <input type="file" id="fileLoad" accept="audio/*" hidden><input type="file" id="fileRecord" accept="audio/*" capture hidden></div>
+  </div>
+</dialog>
+
+<dialog id="pianoSheet" aria-label="Piano and visit">
+  <div class="sh"><h2>Piano</h2><button class="btn sm" id="pianoSheetX">Close</button></div>
+  <div class="sbody">
+    <button class="btn pri" id="continueBtn">Continue <span id="continueSub"></span></button>
+    <div class="fl"><span class="lbl">New piano</span><div class="rowx"><input type="text" id="newPianoName" placeholder="Client, room, model"><button class="btn" id="pianoAdd">Add</button></div></div>
+    <div class="fl"><span class="lbl">Pianos</span><div class="plist" id="pianoList"></div></div>
+    <div class="fl"><span class="lbl">Visit</span><p class="note-s" id="visitInfo"></p>
+      <div class="rowx"><button class="btn sm" id="newVisit">New visit</button></div>
+      <div class="rowx" id="newVisitConfirm" hidden><span class="note-s">Start a new visit? Before and after begin again; the tuning curve carries over.</span><button class="btn sm pri" id="newVisitYes">Start</button><button class="btn sm" id="newVisitNo">Cancel</button></div>
     </div>
   </div>
 </dialog>
 
-<dialog class="sheet" id="settingsSheet" aria-labelledby="settingsTitle">
-  <div class="sheet-in">
-    <div class="sheet-head"><h2 id="settingsTitle">Settings</h2><button class="icon" id="settingsX" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div>
-    <label class="field" for="pianoName">This piano's name</label>
-    <div class="inline"><input type="text" id="pianoName" maxlength="80"><button class="btn" id="pianoRename">Rename</button></div>
-    <div class="grid2">
-      <div><label class="field" for="a4">A4 (Hz)</label><input type="number" id="a4" min="400" max="480" step="0.1" inputmode="decimal"></div>
-      <div><label class="field" for="stretch">Tuning curve</label><select id="stretch"><option value="measured">Measured from this piano</option><option value="none">None (equal temperament)</option><option value="light">Light preset</option><option value="medium">Medium preset</option></select></div>
-    </div>
-    <label class="field" for="theme">Appearance</label>
-    <select id="theme"><option value="auto">Match the device</option><option value="dark">Dark</option><option value="light">Light</option></select>
-    <p class="small" id="curveInfo"></p>
-    <p class="small" id="storageInfo"></p>
-    <div class="sep"></div>
-    <h3 style="margin:0;font-size:15px">How to run it</h3>
-    <ul class="small" style="padding-left:18px">
-      <li>On a computer, open the file directly in Chrome or Safari.</li>
-      <li>The microphone needs the page served from an https address or from localhost. Inside claude.ai it is blocked, so use the test piano or a recording there.</li>
-      <li>On a phone or tablet, put the file on any https host and open that address. Prop the device on the music desk.</li>
-    </ul>
-    <h3 style="margin:12px 0 0;font-size:15px">What's rough</h3>
-    <ul class="small" style="padding-left:18px">
-      <li>The stretch curve is a simple guess, not measured inharmonicity.</li>
-      <li>Beat-rate estimates need about 1 second of ringing and miss beats slower than about 0.5 per second.</li>
-      <li>It can't tell which string of a unison is off.</li>
-      <li>Phone microphones are weak below about 100 Hz.</li>
-      <li>Storage stays on this device only.</li>
-    </ul>
+<dialog id="settingsSheet" aria-label="Settings">
+  <div class="sh"><h2>Settings</h2><button class="btn sm" id="settingsX">Close</button></div>
+  <div class="sbody">
+    <div class="fl"><span class="lbl">Piano name</span><div class="rowx"><input type="text" id="pianoName"><button class="btn sm" id="pianoRename">Rename</button></div></div>
+    <div class="fl"><span class="lbl">Reference A4 (Hz)</span><input type="number" id="a4" min="400" max="480" step="0.1"></div>
+    <div class="fl"><span class="lbl">Targets</span><select id="stretch"><option value="measured">This piano's measured curve</option><option value="none">Equal temperament, no stretch</option><option value="light">Light stretch table</option><option value="medium">Medium stretch table</option></select></div>
+    <div class="fl"><span class="lbl">Theme</span><select id="theme"><option value="auto">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+    <div class="fl"><span class="lbl">Test bar</span><select id="testBarOpt"><option value="1">Show test piano bar</option><option value="0">Hide</option></select></div>
+    <div class="fl"><span class="lbl">Calibration and method</span><p class="note-s" id="calibInfo"></p></div>
+    <div class="fl"><span class="lbl">Storage</span><p class="note-s" id="storageInfo"></p></div>
+    <div class="fl"><span class="lbl">Curve</span><p class="note-s" id="curveInfo"></p></div>
   </div>
 </dialog>
 
@@ -768,7 +811,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
       this.recent = (this.recent || []).filter(t => pk.at - t < this.sr);
       this.pending.push({ at: pk.at, flux: pk.flux, busy: this.recent.length });
       this.recent.push(pk.at);
-      if (this.onOnset) this.onOnset();
+      if (this.onOnset) this.onOnset(pk);
     }
     // Each onset is released on its own (a later onset never waits for an earlier one).
     // A strike's segment runs P.post seconds, or up to the next STRONG onset (flux >= P.endFlux), at least P.minPost;
@@ -1070,6 +1113,14 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     // measured curve: T is the string's nominal fundamental (f_k = k T sqrt(1 + B k^2)), so compare like with like;
     // the fixed stretch tables keep the usual convention of partial km against km times the target
     const c = opts.stretch === 'measured' ? cents(pp.f / ratio(k), T) : cents((pp.f * ratio(km)) / ratio(k), km * T);
+    // Uncertainty of the reading (Round 6): the same partial read on each half of the window. Frequency variance
+    // scales as N^-3 (Cramer-Rao), so the full-window sigma is about |a - b| / 4; floored at 0.05 c (resolution).
+    let centsSigma = null;
+    { const h = Math.max(1024, Math.floor(pSeg / 2)), a0 = on + Math.round(0.04 * sr);
+      if (a0 + 2 * h <= x.length) {
+        const fa = peakSearch(windowed(x, a0, h), sr, pp.f, 30).f, fb = peakSearch(windowed(x, a0 + h, h), sr, pp.f, 30).f;
+        if (fa > 0 && fb > 0) centsSigma = Math.hypot(Math.abs(cents(fa, fb)) / 4, 0.05);
+      } }
 
     // 4. Unison steadiness on the 3 strongest partials, up to the next onset.
     const cand = best.pts.filter(p => p.i * binHz < 4500).sort((a, b) => b.snr - a.snr).slice(0, 3);
@@ -1089,7 +1140,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     const spreadHz = rate && kB ? rate / kB : 0;
     const spreadCents = spreadHz ? cents(f1 + spreadHz, f1) : 0;
     const score = Math.abs(c) + 1.5 * depth;
-    return { ok: !reasons.length, reasons, note: n, name: noteName(n), freq: f1, k, cents: c, target: T, conf, depth, rate, kB, frac, clean, spreadCents, score, dur: avail / sr, beatDur: Math.max(0, eEnd - e0) / sr, sal: best.sal, rise, early, late, decay, drift, feat, pStrike, hyps: hypFeats, why };
+    return { ok: !reasons.length, reasons, note: n, name: noteName(n), freq: f1, k, cents: c, centsSigma, target: T, conf, depth, rate, kB, frac, clean, spreadCents, score, dur: avail / sr, beatDur: Math.max(0, eEnd - e0) / sr, sal: best.sal, rise, early, late, decay, drift, feat, pStrike, hyps: hypFeats, why };
   }
 
 
@@ -1133,7 +1184,8 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
       const upperSharp = faster === chk.wide;
       verdict = (faster ? 'Beating faster' : 'Beating slower') + ' than expected, so the upper note may be ' + (upperSharp ? 'sharp' : 'flat') + ' (or the lower note ' + (upperSharp ? 'flat' : 'sharp') + ').';
     }
-    return { ok: true, measured, depth: b.depth, frac: b.frac, verdict, good, fc: pk.f };
+    // rate resolution: half the Rayleigh resolution of the timed window (no interpolation credit); conservative on purpose
+    return { ok: true, measured, depth: b.depth, frac: b.frac, verdict, good, fc: pk.f, tol, dur: b.dur || 0, sigma: b.dur ? 0.5 / b.dur : null, slow: heard && b.dur && measured < 2 / b.dur };
   }
 
   /* ---------- Demo piano (synthesised strings) ---------- */
@@ -1861,6 +1913,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     checkOff: 2,
     hints: true,
     debug: false,
+    octNote: 37, octOff: 1, kMode: 'both', testBar: true,
     demo: { note: 49, strings: 3, off: 8, spread: 3 },
   };
   // RT: runtime objects (audio graph, loaded data). Not serialised.
@@ -1949,10 +2002,8 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   }
   function setStatus(text, warn) {
-    const s = $('status');
-    if (!s) return;
-    s.textContent = text;
-    s.classList.toggle('warn', !!warn);
+    RT.statusMsg = text; RT.statusWarn = !!warn; RT.statusAt = performance.now();
+    if (typeof renderStatusLine === 'function') renderStatusLine();
   }
   function safe(fn, label) {
     try { return fn(); } catch (e) { console.error(label || 'error', e); }
@@ -1974,12 +2025,13 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
         if (['auto', 'light', 'dark'].includes(o.theme)) S.theme = o.theme;
         if (typeof o.pianoId === 'string') S.pianoId = o.pianoId;
         if (typeof o.hints === 'boolean') S.hints = o.hints;
+        if (typeof o.testBar === 'boolean') S.testBar = o.testBar;
         if (typeof o.debug === 'boolean') S.debug = o.debug;
       }
     } catch (e) { /* storage blocked */ }
   }
   function saveSettings() {
-    try { localStorage.setItem(SKEY, JSON.stringify({ a4: S.a4, stretch: S.stretch, theme: S.theme, pianoId: S.pianoId, hints: S.hints, debug: S.debug })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(SKEY, JSON.stringify({ a4: S.a4, stretch: S.stretch, theme: S.theme, pianoId: S.pianoId, hints: S.hints, debug: S.debug, testBar: S.testBar })); } catch (e) { /* ignore */ }
   }
 
   /* ---------------- Storage (IndexedDB, falls back to memory) ---------------- */
@@ -2110,11 +2162,17 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
       by.get(s.note).push(s);
     }
     const out = new Map();
+    // a sampling-pass strike wins: before = best before-pass strike (most partials, then p, then smallest beat depth),
+    // after = the after-pass strike; without pass strikes, the first and the best later strike of the visit
+    const better = (a, b) => !b || (a.r.nParts || 0) > (b.r.nParts || 0) || ((a.r.nParts || 0) === (b.r.nParts || 0) && ((a.r.pStrike || 0) > (b.r.pStrike || 0) || ((a.r.pStrike || 0) === (b.r.pStrike || 0) && (a.r.depth || 0) < (b.r.depth || 0))));
     for (const [n, list] of by) {
       list.sort((a, b) => a.t - b.t);
-      const before = list[0];
-      let after = null;
-      for (const s of list.slice(1)) if (!after || s.r.score < after.r.score) after = s;
+      let before = null, after = null;
+      for (const s of list) if (s.r.pass === 'before' && better(s, before)) before = s;
+      for (const s of list) if (s.r.pass === 'after') after = s;
+      const rest = list.filter(s => !s.r.pass);
+      if (!before) before = rest.length ? rest[0] : list[0];
+      if (!after) for (const s of rest) if (s !== before && s.t > before.t && (!after || s.r.score < after.r.score)) after = s;
       out.set(n, { list, before, after });
     }
     return out;
@@ -2146,14 +2204,19 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     }
     let M;
     try { M = I.fitPiano(meas); } catch (e) { console.error('fit', e); M = Object.assign({}, I.PRIOR, { nMeas: 0 }); }
-    RT.model = M; RT.meas = meas;
-    RT.curve = I.curve(S.a4, M);
+    // the live fit always updates (the Sweep charts and the stability measure use it); a locked curve sets the targets
+    RT.fitModel = M; RT.meas = meas;
+    RT.fitCurve = I.curve(S.a4, M);
+    const p = piano(), lk = p && p.curveLock && p.curveLock.M;
+    if (lk) M = Object.assign({}, lk, { locked: true });
+    RT.model = M;
+    RT.curve = lk ? I.curve(S.a4, M) : RT.fitCurve;
     E.P.curveCents = RT.curve.cents;
     E.P.Bkey = RT.curve.B;
   }
 
   /* ---------------- Saving strikes ---------------- */
-  const R_FIELDS = ['note', 'name', 'freq', 'k', 'cents', 'target', 'conf', 'depth', 'rate', 'kB', 'frac', 'clean', 'spreadCents', 'score', 'dur', 'pStrike', 'B', 'lnSig', 'nParts', 'f0fit', 'beatDur', 'pass', 'stage'];
+  const R_FIELDS = ['note', 'name', 'freq', 'k', 'cents', 'target', 'conf', 'depth', 'rate', 'kB', 'frac', 'clean', 'spreadCents', 'score', 'dur', 'pStrike', 'B', 'lnSig', 'nParts', 'f0fit', 'beatDur', 'pass', 'stage', 'centsSigma'];
   // Clip of one strike: from 10 ms before the onset (5 ms fade-in) to the next onset or the segment end (60 ms fade-out).
   function makeClip(x, sr, info) {
     const pre = (info && info.preRoll) || 0, s0 = Math.max(0, pre - Math.round(0.01 * sr));
@@ -2216,7 +2279,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
   }
   // Keep at most 8 strikes per note per visit: always keep the first and the best, drop the worst of the rest.
   async function pruneNote(note, visitId) {
-    const list = RT.strikes.filter(s => s.visitId === visitId && s.note === note).sort((a, b) => a.t - b.t);
+    const list = RT.strikes.filter(s => s.visitId === visitId && s.note === note && !(s.r && s.r.pass)).sort((a, b) => a.t - b.t);
     while (list.length > 8) {
       const first = list[0];
       let best = list[0];
@@ -2262,11 +2325,15 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     RT.sp.connect(RT.sink);
     RT.sink.connect(ctx.destination);
     RT.det = new E.Detector(ctx.sampleRate, onStrike);
+    RT.det.post = S.tab === 'sweep' ? SWEEP_POST : 0;
+    waveInit(ctx.sampleRate);
     E.P.early = 1.0; RT.early = new Map();   // first look at 1.0 s settles a clear strike; the full segment only updates the unison
     RT.det.onOnset = onOnset;
     RT.det.onFrame = (f, thr) => { const i = RT.fluxPos++ % RT.flux.length; RT.flux[i] = f; RT.thr[i] = thr; };
     RT.sp.onaudioprocess = ev => {
-      try { RT.det.push(ev.inputBuffer.getChannelData(0)); } catch (e) { console.error('detector', e); }
+      const ch = ev.inputBuffer.getChannelData(0);
+      try { RT.det.push(ch); } catch (e) { console.error('detector', e); }
+      try { waveIn(ch); } catch (e) { /* display only */ }
     };
     setInterval(liveTick, 100);
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -2274,7 +2341,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
   }
   const isSuppressed = () => !!RT.ctx && RT.ctx.currentTime < RT.suppressUntil;
 
-  function onOnset() {
+  function onOnset(pk) {
     RT.onsetSeq++;
     RT.onsetMarks.push(RT.fluxPos);
     if (RT.onsetMarks.length > 30) RT.onsetMarks.shift();
@@ -2282,6 +2349,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     RT.lastOnsetSuppressed = false;
     RT.liveUntil = performance.now() + 3500;
     RT.live.cand = 0; RT.live.count = 0;
+    if (!pk || !(pk.flux < (E.P.endFlux || 0))) RT.measAt = performance.now(); // only a strong onset shows Measuring
   }
   function onStrike(x, info) {
     if (RT.lastOnsetSuppressed || isSuppressed()) return;
@@ -2294,7 +2362,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
   // not that sure, the reading is held as provisional ("A4?") and logged once the next strike on that key agrees,
   // which only needs the lower bar for the note you're on.
   const PEND_MIN = 0.7, PEND_MS = 10000;
-  function setState(text, kind) { RT.state = { text, kind }; }
+  function setState(text, kind) { RT.state = { text, kind, at: performance.now() }; }
   function logDecision(o) {
     RT.log.unshift(Object.assign({ t: Date.now() }, o));
     if (RT.log.length > 12) RT.log.pop();
@@ -2325,16 +2393,17 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     if (!E.analyzeOctave || S.tab === 'client') return false;
     let oc = null;
     try { oc = E.analyzeOctave(x, sr, info, { a4: S.a4, stretch: S.stretch, curve: RT.curve, single: r }); } catch (e) { console.error('octave', e); oc = null; }
+    (RT.octDbg = RT.octDbg || []).push({ got: !!oc, single: r && r.note, ok: r && r.ok, stage: info && info.stage, tab: S.tab, on: info && info.onset, len: x.length }); if (RT.octDbg.length > 20) RT.octDbg.shift();
     if (!oc) return false;
     const same = RT.octave && RT.octave.lower === oc.lower && info.onset - RT.octave.onset < 1.5 * sr;
     if (!same || info.stage === 'final') {
       // the reported sigma is too small on real pianos (Round 6: error/sigma p90 about 4), so floor it at 0.5 c
       oc.widthSigmaShown = Math.hypot(oc.widthSigma || 0, 0.5);
       RT.octave = Object.assign(oc, { onset: info.onset, stage: info.stage, t: Date.now() });
-      RT.octLog = RT.octLog || []; if (info.stage === 'final' || !same) RT.octLog.unshift(RT.octave); if (RT.octLog.length > 20) RT.octLog.pop();
+      RT.octLog = RT.octLog || []; if (!same) RT.octLog.unshift(RT.octave); else if (RT.octLog.length) RT.octLog[0] = RT.octave; if (RT.octLog.length > 20) RT.octLog.pop();
     }
     if (RT.early) RT.early.delete(info.onset);
-    RT.lastOctAt = performance.now();
+    RT.lastOctAt = performance.now(); RT.octOn = info && info.onset;
     logDecision({ r, tOn: info.onset / sr, out: 'octave', msg: 'Octave played together: ' + oc.name + ', width ' + fmtC(oc.widthCents) + ' c. Not logged as a single note.' });
     if (typeof showOctave === 'function') showOctave(); else setStatus('Octave ' + oc.name + ': ' + fmtC(oc.widthCents) + ' cents wide (±' + oc.widthSigmaShown.toFixed(1) + '). ' + (oc.verdict || ''));
     return true;
@@ -2352,6 +2421,9 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     renderTuner();
   }
   function handleStrike(x, info, sr, seq) {
+    // a strike that began before the last tab change belongs to the screen it was struck on: drop it
+    const age = ((x.length - ((info && info.preRoll) || 0)) / sr) * 1000;
+    if (RT.tabAt && performance.now() - age < RT.tabAt - 50) return;
     if (S.tab === 'check') { if (!info || info.stage !== 'early') handleCheckStrike(x, info, sr); return; }
     if (S.tab === 'sweep' && typeof handleSweepStrike === 'function') { handleSweepStrike(x, info, sr); return; }
     if (info && info.stage === 'final' && RT.early && RT.early.has(info.onset)) { finishEarly(x, info, sr); return; }
@@ -2368,6 +2440,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     if (octaveCheck(x, sr, info, r)) return;
     if (info && info.stage === 'early' && !(r && r.ok)) { RT.measuring = { onset: info.onset, r, at: performance.now() }; renderTuner(); return; } // not sure yet: wait for the full segment
     RT.measuring = null;
+    if (S.tab === 'oct' && RT.octAuto && r && r.note && !(info && RT.octOn != null && Math.abs(info.onset - RT.octOn) < 0.5 * sr) && (r.ok || (r.pStrike || 0) >= PEND_MIN)) { RT.octAuto = false; showTab('tune'); RT.tabAt = 0; } // a single note after an octave: back to Tune
     if (seq === RT.onsetSeq) RT.liveUntil = 0; // the final value replaces the live needle
     const base = { r, tOn, recent, lock: S.lock };
     if (r && r.ok) {
@@ -2805,344 +2878,195 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     setTimeout(() => safe(() => playArray(E.synth([{ f: fl, strings: [0], amp: 0.22 }, { f: fu, strings: [0], amp: 0.22 }], ctx.sampleRate, 3.2)), 'synth'), 10);
   }
 
-  /* ---------------- Rendering: tuner ---------------- */
-  const METER = { cx: 180, half: 162, top: 12, bot: 44 };
-  // Compressed scale so the in-tune zone (±1 cent) is wide enough to see from arm's length.
-  function mpos(c) {
-    const a = Math.min(1, Math.abs(c) / 50);
-    return METER.cx + Math.sign(c) * METER.half * Math.pow(a, 0.6);
-  }
+  /* ================= Round 6 UI: tool-style, one screen per view ================= */
+  const setT = (id, t) => { const e = $(id); if (e && e.textContent !== t) e.textContent = t; };
+  const fmtS = s => (s == null || !isFinite(s) ? '' : '±' + (s < 0.095 ? s.toFixed(2) : s.toFixed(1)));
+  const cls = (id, c) => { const e = $(id); if (e && e.className !== c) e.className = c; };
+  const tuneClass = c => (c == null || !isFinite(c) ? 'c-mute' : Math.abs(c) <= 1.5 ? 'c-ok' : Math.abs(c) <= 5 ? 'c-near' : 'c-off');
+
+  /* ---------- meter ---------- */
+  const METER = { cx: 180, half: 170, top: 8, bot: 36 };
+  function mpos(c) { const a = Math.min(1, Math.abs(c) / 50); return METER.cx + Math.sign(c) * METER.half * Math.pow(a, 0.6); }
   function buildMeter() {
-    const m = $('meter');
+    const m = $('meter'); if (!m) return;
     m.textContent = '';
-    m.append(sv('rect', { class: 'zone', x: mpos(-1), y: METER.top - 4, width: mpos(1) - mpos(-1), height: METER.bot - METER.top + 6, rx: 4 }));
-    for (const c of [0, 1, 2, 5, 10, 20, 30, 50]) {
-      for (const s of c ? [-1, 1] : [1]) {
-        const x = mpos(s * c), major = [0, 5, 10, 20, 50].includes(c);
-        m.append(sv('line', { class: 'tick' + (major ? ' major' : ''), x1: x, x2: x, y1: METER.bot - (major ? 14 : 8), y2: METER.bot }));
-        if ([2, 5, 10, 20, 50].includes(c) || c === 0) {
-          const t = sv('text', { class: 'lab', x, y: METER.bot + 14, 'text-anchor': 'middle' });
-          t.textContent = c === 0 ? '0' : (s < 0 ? '\u2212' : '+') + c;
-          m.append(t);
-        }
-      }
+    m.append(sv('rect', { x: mpos(-1.5), y: METER.top, width: mpos(1.5) - mpos(-1.5), height: METER.bot - METER.top, style: 'fill:var(--ok);fill-opacity:.18' }));
+    m.append(sv('line', { x1: 4, x2: 356, y1: METER.bot, y2: METER.bot, style: 'stroke:var(--line);stroke-width:1', 'vector-effect': 'non-scaling-stroke' }));
+    for (const c of [0, 1, 2, 5, 10, 20, 30, 50]) for (const s of c ? [-1, 1] : [1]) {
+      const x = mpos(s * c), major = [0, 5, 10, 20, 50].includes(c);
+      m.append(sv('line', { x1: x, x2: x, y1: METER.bot - (major ? 12 : 6), y2: METER.bot, style: 'stroke:var(--tx3);stroke-width:1', 'vector-effect': 'non-scaling-stroke' }));
+      if (major || c === 2) { const t = sv('text', { x, y: METER.bot + 12, 'text-anchor': 'middle', style: 'fill:var(--tx3);font:9px ui-monospace,Menlo,monospace' }); t.textContent = c === 0 ? '0' : (s < 0 ? '\u2212' : '+') + c; m.append(t); }
     }
-    const fl = sv('text', { class: 'end', x: 2, y: METER.bot + 28 }); fl.textContent = 'flat'; m.append(fl);
-    const sh = sv('text', { class: 'end', x: 358, y: METER.bot + 28, 'text-anchor': 'end' }); sh.textContent = 'sharp'; m.append(sh);
-    const g = sv('g', { class: 'needle', id: 'needle' });
-    g.append(sv('line', { x1: METER.cx, x2: METER.cx, y1: METER.top - 8, y2: METER.bot + 2 }));
-    g.append(sv('circle', { cx: METER.cx, cy: METER.top - 8, r: 4.5 }));
+    const g = sv('g', { id: 'needle' });
+    g.append(sv('rect', { id: 'needleBar', x: METER.cx - 1.5, y: METER.top - 4, width: 3, height: METER.bot - METER.top + 6, style: 'fill:var(--tx)' }));
     m.append(g);
   }
-  function unisonText(r) {
-    if (!r) return '';
-    if (r.clean) return 'Unison clean';
-    if (r.rate > 0) return 'Unison beating ' + r.rate.toFixed(1) + '/s';
-    return 'Unison unsteady';
+
+  /* ---------- status (listening / measuring / settled / strike again) ---------- */
+  function phase() {
+    const now = performance.now(), st = RT.state || {}, d = RT.disp || {};
+    if (RT.measAt && (!st.at || RT.measAt > st.at) && now - RT.measAt < 3200) {
+      const el = (now - RT.measAt) / 1000, m = RT.measuring;
+      const why = m && m.r && m.r.note ? 'first look not sure (' + nn(m.r.note) + ' p ' + (m.r.pStrike || 0).toFixed(2) + '): waiting for the full ring' : el < 1 ? 'first look at 1.0 s' : 'waiting for the ring to end';
+      return { kind: 'measure', word: 'Measuring', why, prog: el < 1 ? el : Math.min(1, el / 2.6) };
+    }
+    if (st.kind === 'prov') return { kind: 'prov', word: 'Strike again', why: RT.statusMsg || '' , prog: 0 };
+    if (st.kind === 'logged' && d.r) {
+      const r = d.r, early = d.stage === 'early';
+      return { kind: 'settled', word: 'Settled', prog: 1, why: (early ? 'first look 1.0 s' : 'full ring ' + (r.beatDur ? r.beatDur.toFixed(1) + ' s' : '')) + ' · p ' + (r.pStrike != null ? r.pStrike.toFixed(3) : '–') + (r.centsSigma ? ' · σ ' + r.centsSigma.toFixed(2) + ' c' : '') };
+    }
+    if (st.kind === 'ignored') return { kind: 'ignored', word: 'Ignored', why: (RT.log[0] && RT.log[0].msg) || RT.statusMsg || '', prog: 0 };
+    const live = RT.mic || RT.sources.size;
+    return live ? { kind: 'listen', word: S.lock ? 'Listening · ' + nn(S.lock) : 'Listening', why: S.lock ? 'locked: every strike is read as ' + nn(S.lock) : 'strike a key and let it ring', prog: 0 }
+      : { kind: 'off', word: 'Ready', why: 'mic off · tap MIC, or strike the test piano below', prog: 0 };
+  }
+  let lastPhaseKey = '';
+  function renderStatus() {
+    const p = phase(), key = p.kind + '|' + p.word + '|' + p.why;
+    const a = $('ringArc');
+    if (a) a.setAttribute('stroke-dasharray', (100 * (p.prog || 0)).toFixed(1) + ' 100');
+    if (key === lastPhaseKey) return;
+    lastPhaseKey = key;
+    cls('status', 'status s-' + p.kind);
+    setT('stWord', p.word); setT('stWhy', p.why);
+  }
+  function renderStatusLine() { if (S.tab === 'sweep' && typeof renderSweepMsg === 'function') renderSweepMsg(); if (S.tab === 'check') { const v = $('chkVerdict'); if (v && RT.statusMsg && !RT.checkRes) v.textContent = RT.statusMsg; } }
+
+  /* ---------- tuner ---------- */
+  function partialFreq(n, k) { const B = (E.P.Bkey && E.P.Bkey[n]) || 0, T = E.target(n, S.a4, S.stretch); return k * T * (S.stretch === 'measured' ? Math.sqrt(1 + B * k * k) : 1); }
+  function setWaveFreq(f) {
+    if (!(f > 20)) return;
+    if (RT.waveF && Math.abs(f / RT.waveF - 1) < 0.003) return;
+    RT.waveF = f;
+    waveSetF(f);
+    if (RT.bp && RT.ctx) RT.bp.frequency.value = Math.min(RT.ctx.sampleRate * 0.45, f);
   }
   function renderTuner() {
-    const d = RT.disp, t = $('tuner');
-    if (!t) return;
-    const note = d.note || 0, sp = note ? splitName(note) : null;
-    $('noteMain').textContent = sp ? sp.l : '–';
-    $('noteAcc').textContent = sp ? sp.acc : '';
-    $('noteOct').textContent = sp ? sp.oct : '';
-    $('noteQ').textContent = d.prov ? '?' : '';
-    $('noteName').setAttribute('aria-label', note ? 'Note ' + sp.nm + (d.prov ? ', not confirmed yet' : '') : 'No note yet');
+    const d = RT.disp || {}, note = d.note || 0, sp = note ? splitName(note) : null;
+    setT('noteMain', sp ? sp.l : '–'); setT('noteAcc', sp ? sp.acc : ''); setT('noteOct', sp ? sp.oct : '');
+    cls('noteBig', 'note' + (d.prov ? ' prov' : !note || !d.final ? ' dim' : ''));
     const hasC = d.cents != null && isFinite(d.cents);
-    $('centsTxt').textContent = hasC ? fmtC(d.cents) : '—';
-    const ac = hasC ? Math.abs(d.cents) : 99;
-    t.classList.toggle('intune', hasC && ac <= 1);
-    t.classList.toggle('near', hasC && ac > 1 && ac <= 5);
-    t.classList.toggle('far', hasC && ac > 5);
-    t.classList.toggle('live', !!d.live && !d.final);
-    t.classList.toggle('idle', !hasC);
-    t.classList.toggle('provisional', !!d.prov);
-    $('confTxt').textContent = d.final && d.r ? (d.r.pStrike != null ? Math.round(100 * d.r.pStrike) + '% sure' : '') + (d.r.k ? ' · partial ' + d.r.k : '') : d.live ? 'Live' : '';
-    $('lockBadge').textContent = S.lock ? 'Locked to ' + nn(S.lock) : 'Auto note';
-    $('modeTxt').classList.toggle('on', !!S.lock);
-    $('lockBtn').textContent = S.lock ? 'Unlock' : 'Lock key';
-    $('lockBtn').setAttribute('aria-pressed', S.lock ? 'true' : 'false');
-    const u = $('unisonTxt');
-    u.textContent = d.final ? unisonText(d.r) : '';
-    u.className = 'u' + (d.final && d.r ? (d.r.clean ? ' clean' : ' beat') : '');
-    const st = $('stateTag');
-    st.textContent = RT.state.text;
-    st.className = 'state' + (RT.state.kind ? ' ' + RT.state.kind : '');
-    if (RT.bp && note) {
-      const k = E.measurePartial(note), B = (E.P.Bkey && E.P.Bkey[note]) || 0;
-      RT.bp.frequency.value = Math.min(RT.ctx.sampleRate * 0.45, k * E.target(note, S.a4, S.stretch) * Math.sqrt(1 + B * k * k));
-    }
+    setT('centsTxt', hasC ? fmtC(d.cents) : '—');
+    cls('centsTxt', 'big ' + (d.prov ? 'c-prov' : d.live && !d.final ? 'c-mute' : tuneClass(hasC ? d.cents : null)));
+    const r = d.r;
+    const sig = $('centsSig');
+    if (sig) sig.textContent = (r && r.centsSigma && d.final ? fmtS(r.centsSigma) + ' ' : d.live && !d.final ? 'live ' : '') + 'cents' + (S.lock ? ' · locked' : '');
+    const u = RT.uni && note && RT.uni.note === note ? RT.uni : null;
+    setT('fUni', u ? (u.state === 'clean' ? 'clean' : u.state === 'beating' ? 'beating' : 'unsure') + ' ' + u.conf.toFixed(2) : '–');
+    cls('fUni', 'v ' + (u ? (u.state === 'clean' ? 'c-ok' : u.state === 'beating' ? 'c-near' : 'c-mute') : ''));
+    setT('fP', r && r.pStrike != null ? r.pStrike.toFixed(3) : '–');
+    setT('fK', r && r.k ? 'k' + r.k + ' ' + (r.freq * r.k).toFixed(1) : note ? 'k' + E.measurePartial(note) : '–');
+    const ct = note && RT.curve && S.stretch === 'measured' ? RT.curve.p1[note] : note ? E.stretchCents(note, S.stretch) : null;
+    setT('fT', ct != null ? fmtC(ct) + 'c ET' : '–');
+    setT('fRing', r && r.beatDur ? r.beatDur.toFixed(1) + ' s' + (d.stage === 'early' ? ' 1st' : '') : '–');
+    // beat wave on the partial the unison is judged on
+    if (note) setWaveFreq(partialFreq(note, (r && r.kB) || E.measurePartial(note)));
+    setT('tuneWaveLbl', note ? 'Beat wave · ' + nn(note) + ' k' + ((r && r.kB) || E.measurePartial(note)) + ' ' + Math.round(RT.waveF || 0) + ' Hz' : 'Beat wave · unison');
+    setT('tuneRate', u ? (u.state === 'clean' ? 'clean' : u.state === 'beating' ? (u.rate ? u.rate.toFixed(1) + '/s' : 'slow') : '…') : '–');
+    cls('tuneRate', 'rate ' + (u ? (u.state === 'clean' ? 'c-ok' : u.state === 'beating' ? 'c-near' : 'c-mute') : 'c-mute'));
+    setT('tuneRateQ', u ? 'conf ' + u.conf.toFixed(2) + ' · ' + (u.depth || 0).toFixed(1) + ' dB · ' + (u.beatDur || 0).toFixed(1) + ' s' + (u.state === 'beating' && !u.rate ? ' · <2 beats in window' : '') : '');
+    const lb = $('lockBtn');
+    if (lb) { lb.textContent = S.lock ? 'Lock ' + nn(S.lock) : 'Auto'; lb.classList.toggle('on', !!S.lock); lb.setAttribute('aria-pressed', S.lock ? 'true' : 'false'); }
+    renderStatus();
+    renderBanner();
+  }
+  function renderBanner() {
+    const p = piano(), b = $('curveBanner');
+    if (!b) return;
+    const show = S.stretch === 'measured' && !(p && p.curveLock);
+    b.hidden = !show;
+    if (show) setT('curveBannerTxt', 'Tuning curve not locked (' + ((RT.model && RT.model.nMeas) || 0) + ' keys measured). Run the before pass so targets come from this piano.');
   }
   function renderSources() {
     const b = $('btnMic');
-    if (!b) return;
-    b.setAttribute('aria-pressed', RT.mic ? 'true' : 'false');
-    $('micLab').textContent = RT.mic ? 'Listening' : 'Listen';
-    b.setAttribute('aria-label', RT.mic ? 'Microphone on. Tap to turn it off.' : 'Listen with the microphone');
-    if (RT.mic && RT.state.text === 'Ready') { setState('Listening', 'listen'); renderTuner(); }
-    if (!RT.mic && RT.state.kind === 'listen') { setState('Ready', ''); renderTuner(); }
+    if (b) { b.classList.toggle('on', !!RT.mic); b.setAttribute('aria-pressed', RT.mic ? 'true' : 'false'); }
+    setT('micLab', RT.mic ? 'Mic on' : 'Mic');
+    renderStatus();
   }
-  function renderHint() {
-    const h = $('checkHint');
-    if (!h) return;
-    h.hidden = !RT.hint || !S.hints;
-    if (RT.hint) $('checkHintTxt').textContent = RT.hint.text;
-  }
+  function renderHint() { /* hints appear in the Check screen's tiles now */ }
 
-  /* ---------------- 88-key map ---------------- */
-  const KB = { W: 10, H: 46, BW: 6.2, BH: 28 };
+  /* ---------- keyboards ---------- */
+  const WHITE_IDX = (() => { const a = []; let w = 0; for (let n = 1; n <= 88; n++) { a[n] = isBlack(n) ? w - 0.35 : w++; } return a; })();
   function buildKbSvg(svg, onKey) {
+    if (!svg) return [];
     svg.textContent = '';
-    const whites = [], blacks = [];
-    let wi = 0;
-    for (let n = 1; n <= 88; n++) {
-      if (isBlack(n)) blacks.push({ n, x: wi * KB.W - KB.BW / 2 });
-      else { whites.push({ n, x: wi * KB.W }); wi++; }
-    }
-    const lab = !!onKey;
-    svg.setAttribute('viewBox', '0 0 ' + wi * KB.W + ' ' + (KB.H + (lab ? 22 : 4)));
-    const els = [], marks = [], dots = [];
-    const mk = (k, black) => {
-      const r = sv('rect', { x: k.x + (black ? 0 : 0.3), y: 0.5, width: black ? KB.BW : KB.W - 0.6, height: black ? KB.BH : KB.H, rx: black ? 1.2 : 1.8, class: black ? 'kb' : 'kw' });
-      const tt = sv('title', {}); tt.textContent = E.noteName(k.n); r.append(tt);
-      if (onKey) r.addEventListener('click', () => onKey(k.n));
-      svg.append(r);
-      els[k.n] = r;
-      if (lab) {
-        const cx = k.x + (black ? KB.BW / 2 : KB.W / 2);
-        const dot = sv('circle', { cx, cy: (black ? KB.BH : KB.H) - 4, r: 1.6, class: 'udot' }); dot.style.display = 'none'; svg.append(dot); dots[k.n] = dot;
-        const bar = sv('rect', { x: cx - 4, y: KB.H + 3, width: 8, height: 3, rx: 1.5, class: 'selbar' }); bar.style.display = 'none'; svg.append(bar); marks[k.n] = bar;
-      }
-    };
-    whites.forEach(k => mk(k, false));
-    blacks.forEach(k => mk(k, true));
-    if (lab) for (const k of whites) {
-      if ((k.n - 1) % 12 === 3) {
-        const t = sv('text', { class: 'klab', x: k.x + KB.W / 2, y: KB.H + 18, 'text-anchor': 'middle' });
-        t.textContent = E.noteName(k.n);
-        svg.append(t);
-      }
-    }
-    return { els, marks, dots };
+    svg.setAttribute('viewBox', '0 0 520 40'); svg.setAttribute('preserveAspectRatio', 'none');
+    const els = [];
+    const add = black => { for (let n = 1; n <= 88; n++) { if (isBlack(n) !== black) continue;
+      const r = sv('rect', black ? { x: WHITE_IDX[n] * 10, y: 0, width: 7, height: 24, class: 'b', 'data-n': n } : { x: WHITE_IDX[n] * 10, y: 0, width: 10, height: 40, class: 'w', 'data-n': n });
+      els[n] = r; svg.append(r); } };
+    add(false); add(true);
+    const dots = [];
+    for (let n = 1; n <= 88; n++) { const c = sv('circle', { cx: WHITE_IDX[n] * 10 + (isBlack(n) ? 3.5 : 5), cy: isBlack(n) ? 19 : 34, r: 1.6 }); c.style.display = 'none'; dots[n] = c; svg.append(c); }
+    if (onKey) svg.addEventListener('click', ev => { const t = ev.target.closest('[data-n]'); if (t) onKey(+t.getAttribute('data-n')); });
+    return { els, dots };
   }
-  function paintKb(els, stateFor) {
-    for (let n = 1; n <= 88; n++) {
-      const r = els[n];
-      if (!r) continue;
-      const st = stateFor(n);
-      r.setAttribute('class', (isBlack(n) ? 'kb' : 'kw') + (st ? ' ' + st : ''));
-    }
+  function paintKb(kb, stateFor) {
+    if (!kb || !kb.els) return;
+    for (let n = 1; n <= 88; n++) { const r = kb.els[n]; if (!r) continue; const st = stateFor(n) || ''; const c = (isBlack(n) ? 'b' : 'w') + (st ? ' ' + st : ''); if (r.getAttribute('class') !== c) r.setAttribute('class', c); }
   }
-  function buildKeyboard() {
-    const o = buildKbSvg($('kb'), n => selectNote(n, true));
-    RT.keyEls = o.els; RT.keyMarks = o.marks; RT.keyDots = o.dots;
-  }
+  function buildKeyboard() { RT.kbTune = buildKbSvg($('kb'), n => selectNote(n, true)); }
   function renderKeyboard() {
-    if (!RT.keyEls.length) return;
-    const sum = noteSummary(curVisitId());
-    const pendN = RT.pending ? RT.pending.note : 0;
-    paintKb(RT.keyEls, n => (n === pendN && !sum.has(n) ? 'prov' : sum.has(n) ? noteState(sum.get(n)) : ''));
-    for (let n = 1; n <= 88; n++) {
-      RT.keyMarks[n].style.display = n === S.sel ? '' : 'none';
-      const s = sum.get(n), x = s && (s.after || s.before);
-      RT.keyDots[n].style.display = x && (x.r.depth || 0) >= 2 ? '' : 'none';
-    }
-    let good = 0;
-    for (const s of sum.values()) if (noteState(s) === 'good') good++;
-    $('kbSummary').textContent = sum.size + ' of 88 measured · ' + good + ' in tune';
-    $('kbProg').style.width = (100 * good / 88).toFixed(1) + '%';
+    const sum = noteSummary(curVisitId()), pendN = RT.pending ? RT.pending.note : 0;
+    paintKb(RT.kbTune, n => ((n === pendN && !sum.has(n) ? 'prov' : sum.has(n) ? noteState(sum.get(n)) : '') + (n === S.sel ? ' sel' : '')).trim());
+    if (RT.kbTune) for (let n = 1; n <= 88; n++) { const s = sum.get(n), x = s && (s.after || s.before); RT.kbTune.dots[n].style.display = x && RT.uni && false ? '' : 'none'; }
+    let good = 0; for (const s of sum.values()) if (noteState(s) === 'good') good++;
+    setT('kbSummary', sum.size + '/88 measured · ' + good + ' ≤1.5c');
   }
   function selectNote(n, fromKey) {
     S.sel = clampKey(n);
     if (S.lock && fromKey) { S.lock = S.sel; RT.disp = { note: S.sel, cents: null, final: false, live: false, conf: null, r: null, prov: false }; RT.needle = null; }
-    syncDemoNote();
-    renderTuner(); renderKeyboard(); renderCard();
+    syncDemoNote(); renderTuner(); renderKeyboard(); renderCard();
   }
   function renderCard() {
     const n = clampKey(S.sel);
-    $('cardTitle').textContent = nn(n);
-    const lockB = $('cardLock');
-    const lockedHere = S.lock === n;
-    lockB.textContent = lockedHere ? 'Unlock' : 'Lock to ' + nn(n);
-    lockB.setAttribute('aria-pressed', lockedHere ? 'true' : 'false');
-    const B = RT.curve ? RT.curve.B[n] : null;
-    const mk = (RT.meas || []).find(o => o.n === n);
-    const meas = S.stretch === 'measured' && RT.curve;
-    const tHz = meas ? E.target(n, S.a4, S.stretch) * Math.sqrt(1 + RT.curve.B[n]) : E.target(n, S.a4, S.stretch);
-    $('cardSub').textContent = 'Target ' + tHz.toFixed(2) + ' Hz (' + fmtC(meas ? RT.curve.p1[n] : E.stretchCents(n, S.stretch)) + ' c from equal temperament) · read on partial ' + E.measurePartial(n) +
-      (B ? ' · inharmonicity ' + B.toExponential(1) + (mk ? ' measured' : ' estimated') : '');
-    const ul = $('cardList');
+    setT('histTitle', nn(n));
+    const B = RT.curve ? RT.curve.B[n] : null, mk = (RT.meas || []).find(o => o.n === n);
+    const tHz = E.target(n, S.a4, S.stretch);
+    setT('histSub', tHz.toFixed(2) + ' Hz · k' + E.measurePartial(n) + (B ? ' · B ' + B.toExponential(1) + (mk ? ' ±' + Math.round(100 * (Math.exp(mk.lnSig) - 1)) + '%' : ' est') : ''));
+    const lb = $('cardLock');
+    if (lb) { lb.textContent = S.lock === n ? 'Unlock' : 'Lock ' + nn(n); lb.classList.toggle('on', S.lock === n); }
+    const ul = $('histList'); if (!ul) return;
     ul.textContent = '';
     const s = noteSummary(curVisitId()).get(n);
-    $('cardCount').textContent = s ? s.list.length + ' strike' + (s.list.length === 1 ? '' : 's') : '';
-    if (!s) { ul.append(el('li', { class: 'empty', style: 'display:block' }, 'No strikes logged for this key in this visit yet.')); return; }
-    for (const st of s.list) {
-      const kind = st === s.before ? 'Before' : st === s.after ? 'Best' : 'During';
+    if (!s) { ul.append(el('div', { class: 'row dim' }, el('span', { class: 't' }, '—'), el('span', null, 'no strikes on this key in this visit'), el('span'), el('span'))); return; }
+    for (const st of s.list.slice().reverse()) {
+      const kind = st === s.before ? 'before' : st === s.after ? 'after' : st.r.pass ? st.r.pass : 'during';
       const r = st.r;
-      ul.append(el('li', null,
-        el('span', { class: 'tag ' + kind.toLowerCase() }, kind),
-        el('div', { class: 'vals' },
-          el('b', null, fmtC(r.cents) + ' c'),
-          el('span', null, r.clean ? 'clean' : r.rate ? r.rate.toFixed(1) + ' beats/s' : 'wobble ' + fmtDb(r.depth)),
-          el('span', { class: 'muted' }, fmtTime(st.t))),
-        playBtn('Play ' + kind.toLowerCase() + ' strike of ' + nn(n), () => playOne(st.id))));
+      ul.append(el('div', { class: 'row' }, el('span', { class: 't' }, fmtTime(st.t)),
+        el('span', null, el('b', { class: tuneClass(r.cents) }, fmtC(r.cents)), ' ' + (r.centsSigma ? fmtS(r.centsSigma) : '') + 'c · ' + (r.clean ? 'clean' : r.rate ? r.rate.toFixed(1) + '/s' : (r.depth || 0).toFixed(1) + ' dB') + (r.nParts ? ' · ' + r.nParts + 'p' : '')),
+        el('span', { class: 'tag' }, kind), playBtn('Play ' + kind + ' strike of ' + nn(n), () => playOne(st.id))));
     }
   }
   function syncDemoNote() {
-    S.demo.note = clampKey(S.sel);
-    const d = $('demoNote');
-    if (d) d.value = String(S.demo.note);
+    S.demo.note = clampKey(S.tab === 'sweep' && typeof SW !== 'undefined' && SW.cur ? SW.cur : S.sel);
+    const d = $('demoNote'); if (d) d.value = String(S.demo.note);
   }
   function setLock(n) {
     S.lock = n ? clampKey(n) : 0;
     RT.pending = null;
-    if (S.lock) {
-      S.sel = S.lock;
-      RT.disp = { note: S.lock, cents: null, final: false, live: false, conf: null, r: null, prov: false };
-      RT.needle = null;
-      setState('Locked to ' + nn(S.lock), 'listen');
-      setStatus('Locked to ' + nn(S.lock) + '. Every strike is read as this key.');
-    } else { setState('Auto note', ''); setStatus('Unlocked. The key is picked automatically.'); }
-    syncDemoNote();
-    renderTuner(); renderKeyboard(); renderCard();
+    if (S.lock) { S.sel = S.lock; RT.disp = { note: S.lock, cents: null, final: false, live: false, conf: null, r: null, prov: false }; RT.needle = null; setState('Locked to ' + nn(S.lock), 'listen'); }
+    else setState('Auto note', '');
+    syncDemoNote(); renderTuner(); renderKeyboard(); renderCard();
   }
   function stepNote(dir) {
-    const base = S.lock || RT.disp.note || S.sel || 49;
-    setLock(clampKey(base + dir));
+    if (S.tab === 'check') { S.checkNote = clampKey(S.checkNote + dir); S.checkId = ''; RT.checkRes = null; renderCheck(); return; }
+    if (S.tab === 'oct') { const o = $('octNote'); S.octNote = clampKey((S.octNote || 37) + dir); if (S.octNote > 76) S.octNote = 76; if (o) o.value = String(S.octNote); return; }
+    if (S.tab === 'sweep' && typeof sweepJump === 'function') { sweepJump(clampKey(SW.cur + dir)); return; }
+    setLock(clampKey((S.lock || RT.disp.note || S.sel || 49) + dir));
   }
-
-  /* ---------------- Rendering: demo ---------------- */
   function renderDemo() {
     const d = S.demo;
-    $('demoNote').value = String(d.note);
-    $('demoStrings').value = String(d.strings);
-    $('demoOff').value = String(d.off);
-    $('demoSpread').value = String(d.spread);
-    $('demoOffOut').textContent = fmtC(d.off) + ' cents';
-    $('demoSpreadOut').textContent = d.spread.toFixed(1) + ' cents';
-    $('demoSpread').disabled = d.strings === 1;
+    const dn = $('demoNote'); if (dn) dn.value = String(d.note);
+    if ($('demoStrings')) $('demoStrings').value = String(d.strings);
+    if ($('demoOff')) $('demoOff').value = String(d.off);
+    if ($('demoSpread')) $('demoSpread').value = String(d.spread);
+    setT('demoOffOut', fmtC(d.off) + ' c'); setT('demoSpreadOut', d.spread.toFixed(1) + ' c');
   }
 
-  /* ---------------- Rendering: check ---------------- */
-  function renderCheck() {
-    const sel = $('checkNote');
-    sel.value = String(clampKey(S.checkNote));
-    $('checkOff').value = String(S.checkOff);
-    $('checkOffOut').textContent = fmtC(S.checkOff) + ' cents';
-    const ul = $('checkList');
-    ul.textContent = '';
-    const list = suggestions();
-    if (!list.length) ul.append(el('li', { class: 'empty' }, 'No check intervals below this note. Pick a higher note.'));
-    for (const s of list) {
-      const sub = 'Expect about ' + s.expect.toFixed(1) + ' beats a second (' + (s.wide ? 'wide' : 'narrow') + ')' +
-        (s.predicted != null ? ' · from your measured pitches: ' + s.predicted.toFixed(1) : '');
-      const b = el('button', { class: 'choice', 'aria-pressed': s.id === S.checkId ? 'true' : 'false', onclick: () => { S.checkId = s.id === S.checkId ? '' : s.id; RT.checkRes = null; renderCheck(); } },
-        el('b', null, s.name.charAt(0).toUpperCase() + s.name.slice(1) + ': ' + nn(s.lower) + ' with ' + nn(s.upper)),
-        el('span', null, sub));
-      ul.append(el('li', null, b));
-    }
-    renderCheckResult();
-  }
-  function renderCheckResult() {
-    const box = $('checkResult');
-    box.textContent = '';
-    const sug = currentSug();
-    if (!sug) { box.append(el('p', { class: 'empty' }, 'Pick an interval, then strike both notes together.')); return; }
-    box.append(el('h3', null, sug.name.charAt(0).toUpperCase() + sug.name.slice(1) + ', ' + nn(sug.lower) + ' with ' + nn(sug.upper)));
-    const cr = RT.checkRes && RT.checkRes.id === sug.id && RT.checkRes.note === sug.upper ? RT.checkRes.res : null;
-    const meas = cr && cr.ok ? (cr.measured ? cr.measured.toFixed(1) : 'none') : '—';
-    box.append(el('div', { class: 'big-num' },
-      el('div', null, el('b', null, sug.expect.toFixed(1)), el('span', null, 'expected beats a second' + (sug.predicted != null ? ' (' + sug.predicted.toFixed(1) + ' from your pitches)' : ''))),
-      el('div', null, el('b', null, meas), el('span', null, 'measured beats a second'))));
-    if (cr) box.append(el('p', { class: 'verdict' + (cr.ok && cr.good ? ' good' : '') }, cr.ok ? cr.verdict : cr.msg));
-    else box.append(el('p', { class: 'small' }, 'Listening for both notes struck together. Beats are timed around ' + Math.round(sug.fc) + ' Hz.'));
-  }
-
-  /* ---------------- Rendering: client ---------------- */
-  function clientVisitId() {
-    const p = piano();
-    if (!p) return '';
-    return p.visits.some(v => v.id === S.clientVisit) ? S.clientVisit : curVisitId();
-  }
-  let kbBA = null;
-  function renderClient() {
-    const p = piano();
-    if (!p) return;
-    const vid = clientVisitId();
-    const v = p.visits.find(x => x.id === vid);
-    $('clientTitle').textContent = p.name;
-    $('clientSub').textContent = 'Before and after tuning' + (v ? ', ' + fmtDate(v.date) : '');
-    const vs = $('clientVisit');
-    vs.textContent = '';
-    p.visits.slice().reverse().forEach((x, i) => vs.append(new Option('Visit of ' + fmtDate(x.date) + (i === 0 ? ' (current)' : ''), x.id)));
-    vs.value = vid;
-    const sum = noteSummary(vid);
-    const notes = Array.from(sum.keys()).sort((a, b) => a - b);
-    const pairs = notes.map(n => sum.get(n)).filter(s => s.after);
-    const box = $('clientSummary');
-    box.textContent = '';
-    if (!notes.length) {
-      box.append(el('div', { class: 'card' }, el('p', { class: 'empty' }, 'Nothing logged in this visit yet. Strike each note once before tuning, then again after.')));
-    } else {
-      const pB = median(pairs.map(s => Math.abs(s.before.r.cents))), pA = median(pairs.map(s => Math.abs(s.after.r.cents)));
-      const inB = pairs.filter(s => stateOf(s.before) === 'good').length, inA = pairs.filter(s => stateOf(s.after) === 'good').length;
-      const hero = el('div', { class: 'hero' },
-        el('div', { class: 'card after' }, el('span', null, 'Notes in tune'), el('b', null, pairs.length ? inA + ' / ' + pairs.length : '—'),
-          el('div', { class: 'ba' }, el('span', { class: 'muted' }, 'before'), el('s', null, pairs.length ? String(inB) : '—'))),
-        el('div', { class: 'card after' }, el('span', null, 'Typical pitch error'), el('b', null, pA == null ? '—' : pA.toFixed(1) + '¢'),
-          el('div', { class: 'ba' }, el('span', { class: 'muted' }, 'before'), el('s', null, pB == null ? '—' : pB.toFixed(1) + '¢'))));
-      box.append(hero);
-      box.append(el('p', { class: 'small', style: 'margin:8px 2px 0' }, pairs.length + ' note' + (pairs.length === 1 ? '' : 's') + ' measured before and after' + (notes.length > pairs.length ? ', ' + (notes.length - pairs.length) + ' only once' : '') + '. One cent is a hundredth of a semitone.'));
-    }
-    const mc = $('clientMapCard');
-    mc.hidden = !notes.length;
-    if (notes.length) {
-      if (!kbBA) kbBA = { b: buildKbSvg($('kbBefore')), a: buildKbSvg($('kbAfter')) };
-      paintKb(kbBA.b.els, n => (sum.has(n) ? stateOf(sum.get(n).before) : ''));
-      paintKb(kbBA.a.els, n => (sum.has(n) && sum.get(n).after ? stateOf(sum.get(n).after) : ''));
-    }
-    const ul = $('clientList');
-    ul.textContent = '';
-    const cell = (label, st, nm) => el('div', { class: 'cl-cell' },
-      playBtn('Play ' + label.toLowerCase() + ' of ' + nm, () => st && playOne(st.id), !st),
-      el('span', null, el('span', { class: 't' }, label), st ? fmtC(st.r.cents) + '¢' : '—'));
-    for (const n of notes) {
-      const s = sum.get(n), nm = nn(n);
-      const both = el('button', { class: 'btn sm', disabled: !s.after, 'aria-label': 'Play before then after for ' + nm, onclick: () => playSeq([{ id: s.before.id, note: n }, { gap: 0.5 }, { id: s.after.id, note: n }]) }, 'Both');
-      ul.append(el('li', { 'data-note': n }, el('div', { class: 'cl-note' }, nm), cell('Before', s.before, nm), cell('After', s.after, nm), both));
-    }
-    if (!notes.length) ul.append(el('li', { class: 'empty', style: 'display:block' }, 'No notes yet.'));
-    $('playAll').disabled = !pairs.length;
-    renderClientPlaying();
-  }
-  function renderClientPlaying() {
-    const pa = $('playAll');
-    if (pa) pa.textContent = RT.playingAll ? 'Stop' : 'Play all, before then after';
-    const ul = $('clientList');
-    if (!ul) return;
-    for (const li of ul.children) li.classList.toggle('playing', !!RT.nowPlaying && +li.getAttribute('data-note') === RT.nowPlaying);
-  }
-  function playAll() {
-    if (RT.playingAll) { stopClips(); return; }
-    const sum = noteSummary(clientVisitId());
-    const items = [];
-    for (const n of Array.from(sum.keys()).sort((a, b) => a - b)) {
-      const s = sum.get(n);
-      if (!s.after) continue;
-      items.push({ id: s.before.id, note: n }, { gap: 0.5 }, { id: s.after.id, note: n }, { gap: 1.0 });
-    }
-    if (items.length) playSeq(items, true);
-  }
-  function present(on) {
-    document.documentElement.classList.toggle('present', !!on);
-    if (on) { showTab('client'); window.scrollTo(0, 0); }
-  }
-
-  /* ---------------- Sheets: piano picker and settings ---------------- */
+  /* ---------- sheets, settings, chip ---------- */
   function openSheet(id) {
-    const d = $(id);
-    if (!d) return;
+    const d = $(id); if (!d) return;
     if (id === 'pianoSheet') renderPianoSheet();
     if (id === 'settingsSheet') renderSettings();
     try { if (!d.open) d.showModal(); } catch (e) { d.setAttribute('open', ''); }
@@ -3150,81 +3074,79 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
   function closeSheet(id) { const d = $(id); if (d && d.open) { try { d.close(); } catch (e) { d.removeAttribute('open'); } } }
   function renderPianoSheet() {
     const p = piano(), v = curVisit();
-    $('continueBtn').textContent = p ? 'Continue with ' + p.name : 'Continue';
-    $('continueSub').textContent = p && v ? 'Visit of ' + fmtDate(v.date) + ' · ' + noteSummary(v.id).size + ' notes measured' : '';
-    const ul = $('pianoList');
-    ul.textContent = '';
+    setT('continueBtn', p ? 'Continue: ' + p.name : 'Continue');
+    const ul = $('pianoList'); ul.textContent = '';
     RT.pianos.slice().sort((a, b) => (b.used || 0) - (a.used || 0)).forEach(x => {
       const last = x.visits[x.visits.length - 1];
-      ul.append(el('li', null, el('button', { 'aria-current': x.id === S.pianoId ? 'true' : 'false', onclick: () => { closeSheet('pianoSheet'); if (x.id !== S.pianoId) switchPiano(x.id).then(() => setStatus('Switched to ' + x.name + '.')); } },
-        el('span', null, el('b', null, x.name), el('span', null, x.visits.length + ' visit' + (x.visits.length === 1 ? '' : 's') + (last ? ', last ' + fmtDate(last.date) : ''))),
-        el('span', { 'aria-hidden': 'true' }, x.id === S.pianoId ? 'Current' : 'Open'))));
+      ul.append(el('button', { class: x.id === S.pianoId ? 'cur' : '', onclick: () => { closeSheet('pianoSheet'); if (x.id !== S.pianoId) switchPiano(x.id); } },
+        x.name, el('small', null, x.visits.length + ' visit' + (x.visits.length === 1 ? '' : 's') + (last ? ' · last ' + fmtDate(last.date) : '') + (x.curveLock ? ' · curve locked' : ''))));
     });
-    $('visitInfo').textContent = p ? 'Current visit: ' + (v ? fmtDate(v.date) : '—') + ' (' + p.visits.length + ' on record)' : '';
-    $('newVisitConfirm').hidden = !RT.newVisitAsk;
-    $('newVisit').hidden = RT.newVisitAsk;
+    setT('visitInfo', p ? 'Current visit ' + (v ? fmtDate(v.date) : '—') + ' · ' + (v ? noteSummary(v.id).size : 0) + ' keys measured · ' + p.visits.length + ' on record' : '');
+    $('newVisitConfirm').hidden = !RT.newVisitAsk; $('newVisit').hidden = RT.newVisitAsk;
   }
   function renderSettings() {
     const p = piano();
-    $('pianoName').value = p ? p.name : '';
-    $('a4').value = String(S.a4);
-    $('stretch').value = S.stretch;
-    $('theme').value = S.theme;
-    $('storageInfo').textContent = RT.storage === 'idb'
-      ? 'Pianos, strikes and clips are saved in this browser on this device.'
-      : "This browser won't let the page save data here, so everything is kept only until you close the page.";
-    $('curveInfo').textContent = curveSummary();
+    $('pianoName').value = p ? p.name : ''; $('a4').value = String(S.a4); $('stretch').value = S.stretch; $('theme').value = S.theme;
+    if ($('testBarOpt')) $('testBarOpt').value = S.testBar === false ? '0' : '1';
+    setT('storageInfo', RT.storage === 'idb' ? 'Pianos, strikes and clips are saved in this browser on this device.' : "This browser won't let the page save data, so everything is kept only until the page closes.");
+    setT('curveInfo', curveSummary());
+    setT('calibInfo', 'Sample rate ' + (RT.ctx ? RT.ctx.sampleRate + ' Hz' : 'not started') + ' · A4 ' + S.a4 + ' Hz · mic processing (echo cancel, noise suppression, auto gain) requested off · ' +
+      'cents ± is the repeatability of the reading on this strike (partial read on each half of the window), not absolute accuracy; validated on synthetic strikes only (Round 6). Methods and test sets: tests/README.md.');
   }
   function curveSummary() {
-    const c = RT.curve, M = RT.model;
+    const c = RT.curve, M = RT.model, p = piano();
     if (!c) return '';
     const n = (M && M.nMeas) || 0;
-    const ends = 'A0 ' + fmtC(c.p1[1]) + ' c, C8 ' + fmtC(c.p1[88]) + ' c';
-    return (n ? 'Curve from the inharmonicity of ' + n + ' measured key' + (n === 1 ? '' : 's') + (M.mb ? ', wound-string break near ' + nn(M.mb) : '') + ': ' : 'Curve from typical inharmonicity until keys are measured (C1 to C7 and A4 are enough): ') + ends + '.';
+    return (p && p.curveLock ? 'Locked ' + fmtDate(p.curveLock.at) + ' from ' + p.curveLock.n + ' keys. ' : 'Not locked. ') + (n ? n + ' keys measured' + (M.mb ? ', break near ' + nn(M.mb) : '') : 'typical inharmonicity until keys are measured') + ' · A0 ' + fmtC(c.p1[1]) + ' c, C8 ' + fmtC(c.p1[88]) + ' c.';
   }
-  function renderChip() {
-    const p = piano(), v = curVisit();
-    $('chipName').textContent = p ? p.name : 'Piano';
-    $('chipVisit').textContent = v ? fmtDate(v.date) : '';
-  }
+  function renderChip() { const p = piano(), v = curVisit(); setT('chipName', p ? p.name : 'Piano'); setT('chipVisit', v ? String(v.date).slice(0, 10) : ''); }
   function applyTheme() {
     const r = document.documentElement;
-    if (S.theme === 'light' || S.theme === 'dark') r.setAttribute('data-theme', S.theme);
-    else r.removeAttribute('data-theme');
+    let t = S.theme;
+    if (t !== 'light' && t !== 'dark') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    r.setAttribute('data-theme', t);
     themeColors = null;
   }
 
-  /* ---------------- Tabs ---------------- */
+  /* ---------- tabs ---------- */
+  const TABS = ['sweep', 'tune', 'check', 'oct', 'client'];
   function showTab(t, keepCheck) {
-    if (!['tune', 'check', 'client'].includes(t)) t = 'tune';
-    if (t === 'check' && S.tab !== 'check' && !keepCheck) { S.checkNote = clampKey(S.sel || 49); S.checkId = ''; RT.checkRes = null; }
-    S.tab = t; window.scrollTo(0, 0);
+    if (!TABS.includes(t)) t = 'tune';
+    if (t === 'check' && S.tab !== 'check' && !keepCheck && clampKey(S.sel || 49) !== S.checkNote) { S.checkNote = clampKey(S.sel || 49); S.checkId = ''; RT.checkRes = null; }
+    if (S.tab !== t) RT.tabAt = performance.now();
+    S.tab = t;
+    $('app').setAttribute('data-tab', t);
     for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', b.getAttribute('data-tab') === t ? 'true' : 'false');
-    for (const id of ['tune', 'check', 'client']) $('tab-' + id).hidden = id !== t;
+    if (RT.det) RT.det.post = t === 'sweep' ? SWEEP_POST : 0; // the sampling pass captures 1.7 s per key (Round 6 sweep eval: 1.5 s gives the full-length curve)
+    syncDemoNote();
+    requestAnimationFrame(() => safe(renderTab, 'tab'));
+  }
+  function renderTab() {
+    const t = S.tab;
+    if (t === 'tune') { renderTuner(); renderKeyboard(); renderCard(); if (S.debug) { sizeCanvases(); drawStatic(); renderLog(); } }
     if (t === 'check') renderCheck();
     if (t === 'client') renderClient();
-    if (t === 'tune') { renderTuner(); renderKeyboard(); renderCard(); }
+    if (t === 'oct') renderOctave();
+    if (t === 'sweep') renderSweep();
   }
   function renderDebugToggle() {
-    $('btnDebug').setAttribute('aria-pressed', S.debug ? 'true' : 'false');
-    $('debugPanel').hidden = !S.debug;
-    if (S.debug) { sizeCanvases(); drawStatic(); renderLog(); }
+    const b = $('btnDebug'); if (b) { b.classList.toggle('on', !!S.debug); b.setAttribute('aria-pressed', S.debug ? 'true' : 'false'); }
+    $('v-tune').classList.toggle('dbg', !!S.debug);
+    if (S.debug && S.tab === 'tune') requestAnimationFrame(() => { sizeCanvases(); drawStatic(); renderLog(); });
   }
   function renderAll() {
-    safe(renderTuner, 'tuner'); safe(renderSources, 'sources'); safe(renderDemo, 'demo');
-    safe(renderKeyboard, 'kb'); safe(renderCard, 'card'); safe(renderChip, 'chip');
-    safe(renderClient, 'client'); safe(renderCheck, 'check'); safe(renderHint, 'hint'); safe(renderDebugToggle, 'debug');
+    safe(renderSources, 'sources'); safe(renderDemo, 'demo'); safe(renderChip, 'chip'); safe(renderDebugToggle, 'debug');
+    safe(renderTab, 'tab');
+    const tb = $('testBar'); if (tb) tb.hidden = S.testBar === false;
   }
-
   /* ---------------- Debug view ---------------- */
   let themeColors = null;
   function colors() {
     if (themeColors) return themeColors;
     const cs = getComputedStyle(document.documentElement);
     const g = k => cs.getPropertyValue(k).trim() || '#888';
-    themeColors = { text: g('--text'), muted: g('--muted'), good: g('--good'), near: g('--near'), off: g('--off'), accent: g('--accent'), line: g('--line'), surf2: g('--surf2'), keyW: g('--keyW'), keyB: g('--keyB'), prov: g('--prov') };
-    const dark = (() => { const m = /#(..)(..)(..)/.exec(g('--bg')); return m ? (parseInt(m[1], 16) + parseInt(m[2], 16) + parseInt(m[3], 16)) < 300 : false; })();
-    themeColors.dark = dark;
+    themeColors = { text: g('--tx'), text2: g('--tx2'), muted: g('--tx3'), good: g('--ok'), near: g('--warn'), off: g('--bad'), accent: g('--prov'), beat: g('--beat'), line: g('--line'), surf: g('--s1'), surf2: g('--s2'), keyW: g('--s1'), keyB: g('--tx2'), prov: g('--prov'), bg: g('--bg') };
+    themeColors.dark = document.documentElement.getAttribute('data-theme') === 'dark';
     return themeColors;
   }
   const DPR = () => Math.min(2, window.devicePixelRatio || 1);
@@ -3235,6 +3157,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     return c.getContext('2d');
   }
   function sizeCanvases() {
+    if (!S.debug) return;
     for (const id of ['dbgRaw', 'dbgFilt', 'dbgSpec', 'dbgPart', 'dbgCurve', 'dbgFlux']) fitCanvas($(id));
     const sg = $('dbgSg');
     if (sg) {
@@ -3399,7 +3322,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     $('dbgFluxLab').textContent = 'now ' + last.toFixed(1) + ' / bar ' + th.toFixed(1);
   }
   function drawLive() {
-    if (!S.debug || !RT.ctx || $('debugPanel').hidden) return;
+    if (!S.debug || !RT.ctx || S.tab !== 'tune') return;
     try {
       RT.analyser.getFloatTimeDomainData(RT.abuf);
       const C = colors();
@@ -3416,7 +3339,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
   }
   // charts that change only when a strike is measured
   function drawStatic() {
-    if (!S.debug) return;
+    if (!S.debug || S.tab !== 'tune') return;
     sizeCanvases();
     safe(drawPartials, 'partials');
     safe(drawCurve, 'curve');
@@ -3448,7 +3371,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
       g.fillStyle = p.used ? C.good : C.off;
       g.beginPath(); g.arc(xk(p.k), yc(p.harm), (p.used ? 3 : 2.5) * d, 0, 7); g.fill();
     }
-    g.fillStyle = C.muted; g.font = 10 * d + 'px system-ui, sans-serif';
+    g.fillStyle = C.muted; g.font = 10 * d + 'px ui-monospace, Menlo, monospace';
     for (let k = 1; k <= K; k++) if (k === 1 || k % 5 === 0) g.fillText(String(k), xk(k) - 3 * d, h - 2 * d);
     g.fillText('+' + Math.round(mh) + '¢', 2 * d, 10 * d);
     const used = parts.filter(p => p.used).length;
@@ -3475,7 +3398,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     for (let n = 1; n <= 88; n++) { const v = RT.curve.B[n]; if (n === 1) g.moveTo(xn(n), yB(v)); else g.lineTo(xn(n), yB(v)); }
     g.stroke();
     for (const m of RT.meas || []) { g.fillStyle = C.good; g.beginPath(); g.arc(xn(m.n), yB(m.B), 3.2 * d, 0, 7); g.fill(); }
-    g.fillStyle = C.muted; g.font = 10 * d + 'px system-ui, sans-serif';
+    g.fillStyle = C.muted; g.font = 10 * d + 'px ui-monospace, Menlo, monospace';
     for (const n of [4, 28, 52, 76]) g.fillText(E.noteName(n), xn(n) + 2 * d, h - 2 * d);
     const nm = (RT.meas || []).length;
     $('dbgCurveLab').textContent = nm + ' key' + (nm === 1 ? '' : 's') + ' measured';
@@ -3518,104 +3441,687 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     }
   }
 
-  /* ---------------- Animation: needle, strobe, debug ---------------- */
-  let drawNeedle = null, strobePhase = 0, lastTs = 0;
+  /* ================= Sampling pass (Sweep) =================
+     Before pass = the inharmonicity measurement: stays on a key until ln B is known to sigma <= SW_GOOD (with at least
+     3 partials), combines strikes (inverse-variance mean, widened by the strike-to-strike spread), at most SW_MAX strikes,
+     keeps the best clean strike as the key's sample. After pass = one strike per key, the sample of the tuned piano.
+     Capture: the detector keeps 1.7 s per strike in this tab (Round 6: 1.5 s per key gives the same curve as full-length
+     recordings on 5 real pianos; 1.0 s is off by up to 1.7 c). Expected key +-2 accepted, skipped keys marked missing. */
+  const SWEEP_POST = 1.7, SW_GOOD = 0.15, SW_MAX = 3, SW_TOP = 76; // above key 76 few partials: one strike, sample only if B can't be read
+  const SW = { pass: 'before', cur: 1, keys: new Map(), t0: 0, tEnd: 0, attempts: 0, running: false, fits: [], msg: null, last: null, stab: null };
+  function swKey(n) { if (!SW.keys.has(n)) SW.keys.set(n, { status: 'pending', strikes: [], tries: 0 }); return SW.keys.get(n); }
+  function sweepReset(pass) {
+    SW.pass = pass || SW.pass; SW.since = Date.now(); SW.visit = curVisitId() + '|' + SW.pass; SW.cur = 1; SW.keys = new Map(); SW.t0 = 0; SW.tEnd = 0; SW.attempts = 0; SW.running = false; SW.fits = []; SW.last = null;
+    SW.msg = { t: SW.pass === 'before' ? 'Strike A0, then each key up the keyboard. Firm strike, let it ring about 2 s. The pass stays on a key until its inharmonicity reading is good.' : 'After pass: strike each key once from A0 up. This is the sample of the tuned piano.', k: '' };
+    syncDemoNote(); renderSweep();
+  }
+  // rebuild the pass state from saved strikes of this visit (after a reload)
+  function sweepRestore() {
+    const vis = curVisitId() + '|' + SW.pass;
+    if (SW.visit !== vis) { SW.visit = vis; SW.keys = new Map(); SW.running = false; SW.t0 = 0; SW.tEnd = 0; SW.attempts = 0; SW.cur = 1; SW.last = null; }
+    if (SW.running || SW.keys.size) return;
+    const v = curVisitId();
+    const list = RT.strikes.filter(s => s.visitId === v && s.r && s.r.pass === SW.pass && s.t > (SW.since || 0)).sort((a, b) => a.t - b.t);
+    if (!list.length) return;
+    for (const s of list) { const K = swKey(s.note); K.strikes.push({ lnB: s.r.B > 0 ? Math.log(s.r.B) : null, lnSig: s.r.lnSig || 3, nParts: s.r.nParts || 0, p: s.r.pStrike || 0, depth: s.r.depth || 0, id: s.id }); K.tries++; }
+    for (const [n, K] of SW.keys) { swJudge(n, K, true); SW.attempts += K.tries; }
+    SW.t0 = list[0].t; SW.tEnd = list[list.length - 1].t;
+    SW.cur = sweepNext(1) || 88;
+  }
+  function swComb(K) {
+    const ok = K.strikes.filter(s => s.lnB != null && s.nParts >= 3);
+    if (!ok.length) return null;
+    let sw = 0, sx = 0;
+    for (const s of ok) { const w = 1 / Math.pow(Math.max(0.05, s.lnSig), 2); sw += w; sx += w * s.lnB; }
+    const m = sx / sw;
+    let sig = 1 / Math.sqrt(sw);
+    if (ok.length >= 2) { const sd = Math.sqrt(ok.reduce((a, s) => a + (s.lnB - m) * (s.lnB - m), 0) / (ok.length - 1)); sig = Math.max(sig, sd / Math.sqrt(ok.length)); }
+    return { lnB: m, sig, n: ok.length, parts: Math.max(...ok.map(s => s.nParts)) };
+  }
+  // decide a key's status; returns true when the pass should move on
+  function swJudge(n, K, quiet) {
+    if (SW.pass === 'after') { K.status = K.strikes.length ? 'good' : 'pending'; return K.strikes.length > 0; }
+    const c = swComb(K);
+    K.comb = c;
+    if (c && c.sig <= SW_GOOD) { K.status = 'good'; return true; }
+    const few = K.strikes.every(s => s.nParts < 3);
+    if (few && (n > SW_TOP || K.strikes.length - (K.extra || 0) >= 2)) { K.status = 'sample'; return true; }
+    if (K.strikes.length - (K.extra || 0) >= SW_MAX) { K.status = c ? 'weak' : 'sample'; return true; }
+    K.status = 'pending';
+    return false;
+  }
+  function sweepNext(from) { for (let n = from; n <= 88; n++) { const K = SW.keys.get(n); if (!K || K.status === 'pending' || K.status === 'missing' && SW.redo) return n; } return 0; }
+  function sweepJump(n) { SW.cur = clampKey(n); SW.msg = { t: 'Jumped to ' + nn(SW.cur) + '. Strike it.', k: '' }; syncDemoNote(); renderSweep(); }
+  function bestSample(K) {
+    let best = null;
+    for (const s of K.strikes) if (!best || s.nParts > best.nParts || (s.nParts === best.nParts && (s.p > best.p || (s.p === best.p && s.depth < best.depth)))) best = s;
+    return best;
+  }
+  function handleSweepStrike(x, info, sr) {
+    if (info && info.stage === 'early') return;  // the pass waits for the full 1.7 s capture
+    const exp = SW.cur;
+    let r = null;
+    try { r = E.analyzeStrike(x, sr, info, { a4: S.a4, stretch: S.stretch, recentNote: exp }); } catch (e) { setStatus('Analysis error: ' + e.message, true); return; }
+    let n = 0, rr = r;
+    if (r && r.ok && r.note >= exp && r.note <= exp + 2) n = r.note;
+    else if (r && r.note === exp && (r.pStrike || 0) >= 0.3) {
+      try { const rl = E.analyzeStrike(x, sr, info, { a4: S.a4, stretch: S.stretch, lock: exp }); if (rl && rl.ok) { rl.pStrike = r.pStrike; rr = rl; n = exp; } } catch (e) { /* ignore */ }
+    }
+    if (!SW.t0) { SW.t0 = Date.now(); SW.running = true; }
+    SW.attempts++;
+    SW.visit = curVisitId() + '|' + SW.pass;
+    swKey(exp).tries++;
+    if (!n) {
+      const heard = r && r.note ? nn(r.note) + (r.ok ? '' : ' (not sure, p ' + (r.pStrike || 0).toFixed(2) + ')') : 'no clear strike';
+      SW.msg = { t: 'Heard ' + heard + ', expected ' + nn(exp) + '. Strike ' + nn(exp) + (r && r.ok && r.note ? ', or tap ' + nn(r.note) + ' on the map to jump there.' : '.'), k: 'prov' };
+      logDecision({ r, out: 'ignored', msg: 'Sweep: expected ' + nn(exp) + ', ' + heard });
+      renderSweep(); return;
+    }
+    for (let m = exp; m < n; m++) { const K = swKey(m); if (K.status === 'pending') K.status = 'missing'; }
+    const inh = measureStrike(x, sr, info, rr);
+    if (inh) RT.lastInh = inh;
+    rr.pass = SW.pass;
+    const id = uid(), K = swKey(n);
+    K.strikes.push({ lnB: rr.B > 0 && rr.nParts >= 3 ? Math.log(rr.B) : null, lnSig: rr.lnSig || 3, nParts: rr.nParts || 0, p: rr.pStrike || 0, depth: rr.depth || 0, id, cents: rr.cents, sigma: rr.centsSigma });
+    if (n !== exp) K.tries++;
+    SW.last = { n, r: rr, inh };
+    RT.disp = { note: n, cents: rr.cents, final: true, live: false, conf: rr.conf, r: rr, prov: false };
+    S.sel = n;
+    const move = swJudge(n, K);
+    const c = K.comb;
+    saveStrike(x, sr, rr, id, inh, 0, info).then(() => {
+      // keep only the best strike as the key's pass sample; the others stay in the visit as measurements
+      updateCurve(); sweepFit(); renderSweep();
+    }).catch(e => storageWarn(e));
+    if (move) {
+      const why = K.status === 'good' ? (SW.pass === 'before' ? 'ln B σ ' + c.sig.toFixed(2) + ' from ' + c.n + ' strike' + (c.n > 1 ? 's' : '') : 'sampled') : K.status === 'sample' ? 'too few partials for B: kept as a sample only' : 'σ ' + (c ? c.sig.toFixed(2) : '–') + ' after ' + K.strikes.length + ' strikes: marked weak';
+      const nx = sweepNext(n + 1);
+      SW.msg = { t: nn(n) + ' done: ' + why + '.' + (nx ? ' Next ' + nn(nx) + '.' : ''), k: K.status === 'good' ? 'ok' : 'warn' };
+      if (nx) SW.cur = nx; else sweepDone();
+    } else {
+      const why = !c ? 'only ' + (rr.nParts || 0) + ' partials (need 3)' : 'ln B σ ' + c.sig.toFixed(2) + ' > ' + SW_GOOD;
+      SW.msg = { t: 'Strike ' + nn(n) + ' again: ' + why + '.', k: 'prov' };
+      SW.cur = n;
+    }
+    syncDemoNote(); renderSweep();
+  }
+  function sweepDone() {
+    SW.running = false; SW.tEnd = Date.now(); SW.redo = false;
+    const st = sweepStats();
+    SW.msg = { t: 'Pass done in ' + fmtDur(st.time) + ', ' + st.spk.toFixed(2) + ' strikes per key. ' + st.good + ' good, ' + st.weak + ' weak, ' + st.sample + ' sample only, ' + st.miss + ' missing.' + (SW.pass === 'before' ? ' Lock the curve when it reads stable.' : ''), k: 'ok' };
+  }
+  function sweepStats() {
+    let good = 0, weak = 0, sample = 0, miss = 0, done = 0, tries = 0;
+    for (const [, K] of SW.keys) { if (K.status === 'good') good++; else if (K.status === 'weak') weak++; else if (K.status === 'sample') sample++; else if (K.status === 'missing') miss++; if (K.status !== 'pending' && K.status !== 'missing') done++; tries += K.tries; }
+    const time = SW.t0 ? ((SW.running ? Date.now() : SW.tEnd || Date.now()) - SW.t0) : 0;
+    return { good, weak, sample, miss, done, time, spk: done ? SW.attempts / done : 0 };
+  }
+  const fmtDur = ms => { const s = Math.round(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  // ghost lines of earlier fits and a stability measure: largest change of the curve (cents, keys 1-88) over the last 5 fits
+  function sweepFit() {
+    if (!RT.fitCurve) return;
+    SW.fits.push({ p1: RT.fitCurve.p1.slice(), n: (RT.fitModel && RT.fitModel.nMeas) || 0 });
+    if (SW.fits.length > 12) SW.fits.shift();
+    const k = SW.fits.length, cur = SW.fits[k - 1];
+    if (k < 6 || cur.n < 12) { SW.stab = { ok: false, d: null, n: cur.n }; return; }
+    let d = 0;
+    for (let j = k - 6; j < k - 1; j++) for (let n = 1; n <= 88; n++) d = Math.max(d, Math.abs(SW.fits[j].p1[n] - cur.p1[n]));
+    const span = (RT.meas || []).reduce((a, m) => [Math.min(a[0], m.n), Math.max(a[1], m.n)], [99, 0]);
+    SW.stab = { ok: d < 0.5 && span[0] <= 24 && span[1] >= 64, d, n: cur.n, span };
+  }
+  function lockCurve(on) {
+    const p = piano(); if (!p) return;
+    if (on) { p.curveLock = { M: Object.assign({}, RT.fitModel), at: new Date().toISOString(), n: (RT.fitModel && RT.fitModel.nMeas) || 0, d: SW.stab && SW.stab.d }; }
+    else delete p.curveLock;
+    DB.putPiano(p); updateCurve(); renderSweep(); renderBanner();
+  }
+  function renderSweepMsg() { const m = SW.msg; const e = $('swMsg'); if (!e || !m) return; e.textContent = m.t; e.className = 'smsg' + (m.k ? ' s-' + m.k : ''); }
+  function renderSweep() {
+    if (S.tab !== 'sweep') return;
+    sweepRestore();
+    for (const b of document.querySelectorAll('#swPass [data-pass]')) b.classList.toggle('on', b.getAttribute('data-pass') === SW.pass);
+    const st = sweepStats();
+    setT('swCount', st.done + '/88'); setT('swTime', fmtDur(st.time)); setT('swSpk', st.done ? st.spk.toFixed(2) : '–');
+    $('swRedo').hidden = !(st.weak + st.miss) || SW.running;
+    const n = SW.cur, K = SW.keys.get(n);
+    setT('swExp', nn(n));
+    const dots = $('swDots'); dots.textContent = '';
+    const shown = K ? K.strikes : [];
+    for (let i = 0; i < (SW.pass === 'before' ? SW_MAX : 1); i++) { const s = shown[i]; dots.append(el('i', { class: s ? (s.nParts >= 3 ? 'ok' : 'few') : '' })); }
+    const L = SW.last, lk = L ? SW.keys.get(L.n) : null, c = lk && lk.comb;
+    setT('swParts', L ? String(L.r.nParts || 0) : '–');
+    setT('swLnB', c ? c.lnB.toFixed(2) + ' ±' + c.sig.toFixed(2) : L && L.r.B ? Math.log(L.r.B).toFixed(2) + ' ±' + (L.r.lnSig || 0).toFixed(2) : '–');
+    setT('swFit', L ? nn(L.n) + ' ' + (lk ? lk.status : '') : '–');
+    setT('swNowState', SW.running ? 'pass running · ' + SW.pass : st.done ? 'pass ' + (st.done >= 88 - st.miss ? 'done' : 'paused') : 'waiting for the first strike');
+    renderSweepMsg();
+    paintKb(RT.kbSweep, m => { const Q = SW.keys.get(m); const s = !Q ? '' : Q.status === 'good' ? 'good' : Q.status === 'weak' ? 'near' : Q.status === 'sample' ? 'sample' : Q.status === 'missing' ? 'miss' : ''; return (s + (m === n ? ' cur' : '')).trim(); });
+    const p = piano(), lockd = p && p.curveLock;
+    const sb = $('swStab'), S2 = SW.stab;
+    if (lockd) { sb.className = 'stab lock'; sb.textContent = 'locked · ' + lockd.n + ' keys'; }
+    else if (S2 && S2.ok) { sb.className = 'stab ok'; sb.textContent = 'stable Δ' + S2.d.toFixed(2) + 'c'; }
+    else { sb.className = 'stab no'; sb.textContent = S2 && S2.d != null ? 'settling Δ' + S2.d.toFixed(1) + 'c' : 'settling · ' + ((RT.model && RT.model.nMeas) || 0) + ' keys'; }
+    const lb = $('swLock'); lb.textContent = lockd ? 'Unlock' : 'Lock curve'; lb.classList.toggle('pri', !lockd);
+    const M = RT.fitModel;
+    setT('swBTxt', (M && M.nMeas ? M.nMeas + ' keys' : 'prior') + (M && M.mb ? ' · break ' + nn(M.mb) : ''));
+    setT('swCTxt', RT.fitCurve ? 'A0 ' + fmtC(RT.fitCurve.p1[1]) + ' · C8 ' + fmtC(RT.fitCurve.p1[88]) + ' c' : '');
+    drawSweepCharts();
+  }
+
+  /* ---------- plotting: one small helper for every chart (hairline grid, mono tick labels) ---------- */
+  function plot(id, o) {
+    const c = $(id), g = fitCanvas(c);
+    if (!g || c.width < 4 || c.height < 4) return null;
+    const d = DPR(), w = c.width, h = c.height, C = colors();
+    const L = (o.padL == null ? 30 : o.padL) * d, R = 6 * d, T = 6 * d, Bm = (o.padB == null ? 14 : o.padB) * d;
+    const X = v => L + ((v - o.x0) / (o.x1 - o.x0)) * (w - L - R);
+    const Y = v => T + (1 - (v - o.y0) / (o.y1 - o.y0)) * (h - T - Bm);
+    g.clearRect(0, 0, w, h);
+    g.font = (10 * d) + 'px ' + (getComputedStyle(document.documentElement).getPropertyValue('--mono') || 'monospace');
+    g.lineWidth = 1; g.strokeStyle = C.line; g.fillStyle = C.muted; g.textBaseline = 'middle';
+    for (const yv of o.yt || []) { const y = Math.round(Y(yv)) + 0.5; g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke(); g.textAlign = 'right'; g.fillText(o.yf ? o.yf(yv) : String(yv), L - 3 * d, y); }
+    g.textBaseline = 'top'; g.textAlign = 'center';
+    for (const xv of o.xt || []) { const x = Math.round(X(xv)) + 0.5; g.beginPath(); g.moveTo(x, T); g.lineTo(x, h - Bm); g.stroke(); g.fillText(o.xf ? o.xf(xv) : String(xv), x, h - Bm + 2 * d); }
+    return { g, X, Y, w, h, d, C, L, R, T, Bm };
+  }
+  const KEY_TICKS = [4, 16, 28, 40, 52, 64, 76, 88], keyLbl = n => nn(n);
+  function line(P, pts, col, wd, dash) {
+    const g = P.g; g.strokeStyle = col; g.lineWidth = (wd || 1.5) * P.d; g.setLineDash(dash ? dash.map(v => v * P.d) : []);
+    g.beginPath(); let st = false;
+    for (const [x, y] of pts) { if (!isFinite(y)) { st = false; continue; } const X = P.X(x), Y = P.Y(y); if (!st) { g.moveTo(X, Y); st = true; } else g.lineTo(X, Y); }
+    g.stroke(); g.setLineDash([]);
+  }
+  function drawSweepCharts() {
+    const meas = RT.meas || [], fc = RT.fitCurve;
+    // ln B per key with +-1 sigma bars, the fit, the prior
+    let lo = -11, hi = -5;
+    for (const m of meas) { const v = Math.log(m.B); lo = Math.min(lo, v - m.lnSig - 0.3); hi = Math.max(hi, v + m.lnSig + 0.3); }
+    const P = plot('swB', { x0: 0.5, x1: 88.5, y0: Math.floor(lo), y1: Math.ceil(hi), yt: [-11, -10, -9, -8, -7, -6, -5, -4, -3].filter(v => v >= Math.floor(lo) && v <= Math.ceil(hi)), xt: KEY_TICKS, xf: keyLbl, yf: v => 'e' + v });
+    if (P) {
+      try { const pr = I.curve(S.a4, I.PRIOR); line(P, Array.from({ length: 88 }, (_, i) => [i + 1, Math.log(pr.B[i + 1])]), P.C.muted, 1, [3, 3]); } catch (e) { /* ignore */ }
+      if (fc) line(P, Array.from({ length: 88 }, (_, i) => [i + 1, Math.log(fc.B[i + 1])]), P.C.text, 1.5);
+      const lk = piano() && piano().curveLock;
+      if (lk && RT.curve) line(P, Array.from({ length: 88 }, (_, i) => [i + 1, Math.log(RT.curve.B[i + 1])]), P.C.prov, 1.5, [6, 3]);
+      for (const m of meas) {
+        const x = P.X(m.n), y = P.Y(Math.log(m.B)), e0 = P.Y(Math.log(m.B) + m.lnSig), e1 = P.Y(Math.log(m.B) - m.lnSig);
+        const K = SW.keys.get(m.n), col = K && K.status === 'weak' ? P.C.near : P.C.good;
+        P.g.strokeStyle = col; P.g.lineWidth = P.d; P.g.beginPath(); P.g.moveTo(x, e0); P.g.lineTo(x, e1); P.g.stroke();
+        P.g.fillStyle = col; P.g.fillRect(x - 1.5 * P.d, y - 1.5 * P.d, 3 * P.d, 3 * P.d);
+      }
+    }
+    // tuning curve (first partial vs ET, cents), ghost lines of earlier fits
+    let clo = -10, chi = 10;
+    if (fc) for (let n = 1; n <= 88; n++) { clo = Math.min(clo, fc.p1[n] - 2); chi = Math.max(chi, fc.p1[n] + 2); }
+    clo = Math.floor(clo / 10) * 10; chi = Math.ceil(chi / 10) * 10;
+    const yt = []; for (let v = clo; v <= chi; v += chi - clo > 40 ? 20 : 10) yt.push(v);
+    const Q = plot('swC', { x0: 0.5, x1: 88.5, y0: clo, y1: chi, yt, xt: KEY_TICKS, xf: keyLbl, yf: v => (v > 0 ? '+' : '') + v });
+    if (Q) {
+      const k = SW.fits.length;
+      for (let j = Math.max(0, k - 7); j < k - 1; j++) { Q.g.globalAlpha = 0.12 + 0.08 * (j - k + 7); line(Q, Array.from({ length: 88 }, (_, i) => [i + 1, SW.fits[j].p1[i + 1]]), Q.C.muted, 1); }
+      Q.g.globalAlpha = 1;
+      if (fc) line(Q, Array.from({ length: 88 }, (_, i) => [i + 1, fc.p1[i + 1]]), Q.C.text, 1.75);
+      const lk = piano() && piano().curveLock;
+      if (lk && RT.curve) line(Q, Array.from({ length: 88 }, (_, i) => [i + 1, RT.curve.p1[i + 1]]), Q.C.prov, 1.5, [6, 3]);
+    }
+  }
+  function sweepPass(pass) { if (pass === SW.pass) return; SW.pass = pass; SW.since = 0; SW.visit = ''; SW.msg = null; sweepRestore(); if (!SW.msg) SW.msg = { t: pass === 'before' ? 'Before pass: strike each key from A0 up. It stays on a key until its inharmonicity reading is good.' : 'After pass: strike each key once from A0 up. This is the sample of the tuned piano.', k: '' }; syncDemoNote(); renderSweep(); }
+  function sweepRedo() {
+    let first = 0;
+    for (const [n, K] of SW.keys) if (K.status === 'weak' || K.status === 'missing') { K.status = 'pending'; K.extra = K.strikes.length; if (!first || n < first) first = n; }
+    if (!first) return;
+    SW.redo = true; SW.running = true; SW.cur = first;
+    SW.msg = { t: 'Redoing weak and missing keys, from ' + nn(first) + '.', k: '' };
+    syncDemoNote(); renderSweep();
+  }
+  /* ================= Check intervals ================= */
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  function renderCheck() {
+    if (S.tab !== 'check') return;
+    S.checkNote = clampKey(S.checkNote);
+    setT('chkName', nn(S.checkNote));
+    const sel = $('checkNote'); if (sel) sel.value = String(S.checkNote);
+    const co = $('checkOff'); if (co) co.value = String(S.checkOff);
+    setT('checkOffOut', fmtC(S.checkOff) + ' c');
+    const list = suggestions();
+    if (!S.checkId && list.length) S.checkId = list.find(s => s.id === 'M3' || s.id === 'M10') ? (list.find(s => s.id === 'M10') || list.find(s => s.id === 'M3')).id : list[0].id;
+    const sug = currentSug();
+    setT('chkMeta', sug ? 'timed at ' + Math.round(sug.fc) + ' Hz · ' + S.stretch : '');
+    if (!RT.kbChk) RT.kbChk = buildKbSvg($('chkKb'), n => { S.checkNote = n; S.checkId = ''; RT.checkRes = null; renderCheck(); });
+    paintKb(RT.kbChk, n => (n === S.checkNote ? 'cur' : sug && n === sug.lower ? 'sel' : ''));
+    const box = $('checkTiles'); box.textContent = '';
+    const last = new Map(); for (const L of RT.checkLog || []) if (L.upper === S.checkNote) last.set(L.id, L);
+    for (const s of list) {
+      const L = last.get(s.id);
+      const b = el('button', { class: 'tile' + (s.id === S.checkId ? ' on' : ''), 'aria-pressed': s.id === S.checkId ? 'true' : 'false',
+        onclick: () => { S.checkId = s.id; RT.checkRes = null; renderCheck(); } },
+        el('span', { class: 'tn' }, s.id), el('span', { class: 'tl' }, nn(s.lower) + '–' + nn(s.upper)),
+        el('span', { class: 'te mono' }, s.expect.toFixed(2) + '/s ' + (s.wide ? 'wide' : 'narrow')),
+        el('span', { class: 'tr mono ' + (L ? (L.good ? 'c-ok' : 'c-off') : 'c-mute') }, L ? (L.measured ? L.measured.toFixed(2) + '/s' : 'none') : '—'));
+      box.append(b);
+    }
+    for (let i = list.length; i < 6; i++) box.append(el('div', { class: 'tile off' }, el('span', { class: 'tn' }, '–'), el('span', { class: 'tl' }, 'below A0')));
+    if (sug) setWaveFreq(RT.checkRes && RT.checkRes.id === sug.id && RT.checkRes.res.fc ? RT.checkRes.res.fc : sug.fc);
+    renderCheckResult();
+  }
+  function renderCheckResult() {
+    if (S.tab !== 'check') return;
+    const sug = currentSug();
+    const cr = sug && RT.checkRes && RT.checkRes.id === sug.id && RT.checkRes.note === sug.upper ? RT.checkRes.res : null;
+    if (cr && cr.ok && !RT.checkRes.logged) {
+      RT.checkRes.logged = true;
+      (RT.checkLog = RT.checkLog || []).push({ id: sug.id, upper: sug.upper, lower: sug.lower, expect: sug.expect, measured: cr.measured, good: cr.good, t: Date.now() });
+      if (RT.checkLog.length > 60) RT.checkLog.shift();
+      if (cr.fc) setWaveFreq(cr.fc);
+      renderCheck(); return;
+    }
+    setT('chkResTitle', sug ? cap(sug.name) + ' · ' + nn(sug.lower) + '–' + nn(sug.upper) : 'Result');
+    setT('chkResSub', sug ? (cr ? (cr.ok ? 'timed over ' + (cr.dur || 0).toFixed(1) + ' s' : 'not timed') : 'strike both notes together') : '');
+    setT('chkExp', sug ? sug.expect.toFixed(2) + '/s' + (sug.predicted != null ? ' (' + sug.predicted.toFixed(2) + ')' : '') : '–');
+    const heard = cr && cr.ok ? (cr.measured ? (cr.slow ? 'slow' : cr.measured.toFixed(2) + (cr.sigma ? ' ±' + cr.sigma.toFixed(2) : '')) : 'none') : '–';
+    setT('chkHeard', heard);
+    cls('chkHeard', 'v ' + (cr && cr.ok ? (cr.good ? 'c-ok' : 'c-off') : ''));
+    setT('chkConf', cr && cr.ok ? 'depth ' + cr.depth.toFixed(1) + ' dB · ' + Math.round(100 * cr.frac) + '%' : '–');
+    const v = $('chkVerdict');
+    if (v) { v.textContent = !sug ? 'No check intervals below this note. Pick a higher note.' : cr ? (cr.ok ? cr.verdict + ' Tolerance ±' + cr.tol.toFixed(2) + '/s.' : cr.msg) : 'Strike ' + nn(sug.lower) + ' and ' + nn(sug.upper) + ' together and let them ring 2 s. Beats are timed around ' + Math.round(sug.fc) + ' Hz.'; v.className = 'cverdict' + (cr && cr.ok ? (cr.good ? ' s-ok' : ' s-bad') : ''); }
+    drawGauge(sug, cr);
+    drawCheckChart();
+  }
+  function drawGauge(sug, cr) {
+    const g = $('checkGauge'); if (!g) return;
+    g.textContent = '';
+    if (!sug) return;
+    const e = sug.expect, tol = Math.max(0.3, 0.07 * e), m = cr && cr.ok ? cr.measured : null;
+    const hi = Math.max(2 * e, (m || 0) * 1.15, 1.5), X = v => 8 + (v / hi) * 344;
+    g.append(sv('line', { x1: 8, y1: 22, x2: 352, y2: 22, style: 'stroke:var(--line);stroke-width:1' }));
+    g.append(sv('rect', { x: X(Math.max(0, e - tol)), y: 14, width: X(e + tol) - X(Math.max(0, e - tol)), height: 16, style: 'fill:var(--ok);opacity:.18' }));
+    g.append(sv('line', { x1: X(e), y1: 10, x2: X(e), y2: 34, style: 'stroke:var(--tx2);stroke-width:1;stroke-dasharray:2 2' }));
+    const step = hi > 12 ? 4 : hi > 6 ? 2 : hi > 3 ? 1 : 0.5;
+    for (let v = 0; v <= hi + 1e-9; v += step) { g.append(sv('line', { x1: X(v), y1: 30, x2: X(v), y2: 34, style: 'stroke:var(--tx3);stroke-width:1' })); const t = sv('text', { x: X(v), y: 43, 'text-anchor': 'middle', style: 'fill:var(--tx3);font:9px var(--mono)' }); t.textContent = String(+v.toFixed(1)); g.append(t); }
+    if (m != null) {
+      if (cr.sigma && m > 0) g.append(sv('rect', { x: X(Math.max(0, m - cr.sigma)), y: 19, width: Math.max(1, X(m + cr.sigma) - X(Math.max(0, m - cr.sigma))), height: 6, style: 'fill:' + (cr.good ? 'var(--ok)' : 'var(--bad)') + ';opacity:.45' }));
+      g.append(sv('rect', { x: X(m) - 1.5, y: 8, width: 3, height: 28, style: 'fill:' + (cr.good ? 'var(--ok)' : 'var(--bad)') }));
+    }
+    const t = sv('text', { x: 8, y: 9, style: 'fill:var(--tx3);font:9px var(--mono)' }); t.textContent = 'beats/s · band = tolerance · dashed = expected'; g.append(t);
+  }
+  function drawCheckChart() {
+    const L = RT.checkLog || [];
+    const P = plot('checkChart', { x0: 0.5, x1: 88.5, y0: 0, y1: 2, yt: [0, 0.5, 1, 1.5, 2], yf: v => v.toFixed(1), xt: KEY_TICKS, xf: keyLbl, padB: 12 });
+    if (!P) return;
+    P.g.fillStyle = P.C.good; P.g.globalAlpha = 0.12; P.g.fillRect(P.L, P.Y(1.07), P.w - P.L - P.R, P.Y(0.93) - P.Y(1.07)); P.g.globalAlpha = 1;
+    for (const c of L) {
+      const r = c.expect > 0 ? Math.min(2, c.measured / c.expect) : 0;
+      P.g.fillStyle = c.good ? P.C.good : P.C.off;
+      P.g.beginPath(); P.g.arc(P.X(c.upper), P.Y(r), 2.5 * P.d, 0, 7); P.g.fill();
+    }
+    if (!L.length) { P.g.fillStyle = P.C.muted; P.g.textAlign = 'center'; P.g.fillText('no checks yet', P.w / 2, P.h / 2 - 6 * P.d); }
+  }
+
+  /* ================= Octave width ================= */
+  // Opens by itself when an octave is struck on Tune; the next single note sends the screen back to Tune.
+  function showOctave() {
+    const o = RT.octave; if (!o) return;
+    if (S.tab === 'tune') { RT.octAuto = true; showTab('oct'); RT.tabAt = 0; }
+    else if (S.tab === 'oct') renderOctave();
+    const pr = o.pairs.find(p => p.type === '4:2') || o.pairs[0];
+    if (pr) setWaveFreq(pr.fl);
+  }
+  function renderOctave() {
+    if (S.tab !== 'oct') return;
+    const o = RT.octave;
+    $('octEmpty').hidden = !!o;
+    const ns = $('octNote'); if (ns && ns.value !== String(S.octNote)) ns.value = String(S.octNote);
+    setT('octOffOut', fmtC(S.octOff) + ' c');
+    if (!o) { setT('octName', '–'); setT('octWidth', '—'); setT('octSig', 'cents wide vs pure 2:1'); $('octPairs').textContent = ''; $('octScale').textContent = ''; setT('octVerdict', ''); setT('octConf', ''); setT('octStage', 'no octave yet'); cls('octStage', 'stab no'); renderOctList(); return; }
+    const prov = o.conf < 0.9;
+    setT('octStage', (o.stage === 'early' ? 'first look 1.0 s' : 'full ring') + (prov ? ' · provisional' : ''));
+    cls('octStage', 'stab ' + (prov ? 'no' : 'ok'));
+    setT('octConf', 'p ' + o.conf.toFixed(3) + ' · ' + o.dur.toFixed(1) + ' s');
+    setT('octName', o.name);
+    const w = o.widthCents, s = o.widthSigmaShown;
+    setT('octWidth', fmtC(w)); cls('octWidth', 'big ' + (prov ? 'c-prov' : ''));
+    setT('octSig', '±' + s.toFixed(2) + ' c vs pure 2:1 (fundamentals)');
+    setT('octVerdict', o.verdict);
+    const tb = $('octPairs'); tb.textContent = '';
+    for (const h of ['Pair', 'Beats/s ±σ', 'Pure at', 'Hz', 'From']) tb.append(el('div', { class: 'h' }, h));
+    for (const p of o.pairs) {
+      const slow = Math.abs(p.beat) <= Math.max(0.2, p.sigma);
+      tb.append(el('div', null, p.type), el('div', { class: slow ? 'c-ok' : '' }, (p.beat > 0 ? '+' : '') + p.beat.toFixed(2) + ' ±' + p.sigma.toFixed(2)),
+        el('div', null, o.expect[p.type] != null ? fmtC(o.expect[p.type]) + ' c' : '–'), el('div', null, p.fl.toFixed(1)), el('div', { class: 'c-mute' }, p.src === 'envelope' ? 'env' : 'fit'));
+    }
+    drawOctScale(o);
+    const pr = o.pairs.find(p => p.type === '4:2') || o.pairs[0];
+    setT('octWaveLbl', pr ? 'Beat wave · ' + pr.type + ' at ' + Math.round(pr.fl) + ' Hz' : 'Beat wave');
+    setT('octRate', pr ? (Math.abs(pr.beat) * (RT.octave.dur || 1) < 2 ? 'slow' : Math.abs(pr.beat).toFixed(2) + '/s') : '');
+    renderOctList();
+  }
+  function drawOctScale(o) {
+    const g = $('octScale'); g.textContent = '';
+    const marks = [{ v: 0, t: '2:1' }];
+    for (const k of ['4:2', '6:3']) if (o.expect[k] != null) marks.push({ v: o.expect[k], t: k });
+    if (o.expect.curve != null) marks.push({ v: o.expect.curve, t: 'curve', c: 'var(--prov)' });
+    const vals = marks.map(m => m.v).concat([o.widthCents - o.widthSigmaShown, o.widthCents + o.widthSigmaShown]);
+    const lo = Math.floor(Math.min(-1, ...vals) - 0.5), hi = Math.ceil(Math.max(3, ...vals) + 0.5), X = v => 10 + ((v - lo) / (hi - lo)) * 340;
+    g.append(sv('line', { x1: 10, y1: 30, x2: 350, y2: 30, style: 'stroke:var(--line)' }));
+    for (let v = lo; v <= hi; v++) { g.append(sv('line', { x1: X(v), y1: 30, x2: X(v), y2: 34, style: 'stroke:var(--tx3)' })); const t = sv('text', { x: X(v), y: 44, 'text-anchor': 'middle', style: 'fill:var(--tx3);font:9px var(--mono)' }); t.textContent = (v > 0 ? '+' : '') + v; g.append(t); }
+    for (const m of marks) { g.append(sv('line', { x1: X(m.v), y1: 18, x2: X(m.v), y2: 34, style: 'stroke:' + (m.c || 'var(--tx2)') + ';stroke-dasharray:2 2' })); const t = sv('text', { x: X(m.v), y: 14, 'text-anchor': 'middle', style: 'fill:' + (m.c || 'var(--tx2)') + ';font:9px var(--mono)' }); t.textContent = m.t; g.append(t); }
+    const col = o.conf < 0.9 ? 'var(--prov)' : 'var(--tx)';
+    g.append(sv('rect', { x: X(o.widthCents - o.widthSigmaShown), y: 26, width: Math.max(1, X(o.widthCents + o.widthSigmaShown) - X(o.widthCents - o.widthSigmaShown)), height: 8, style: 'fill:' + col + ';opacity:.25' }));
+    g.append(sv('rect', { x: X(o.widthCents) - 1.5, y: 20, width: 3, height: 20, style: 'fill:' + col }));
+    const t = sv('text', { x: 350, y: 54, 'text-anchor': 'end', style: 'fill:var(--tx3);font:9px var(--mono)' }); t.textContent = 'cents vs pure 2:1 · dashed: where each pair is beatless'; g.append(t);
+  }
+  function renderOctList() {
+    const ul = $('octList'); if (!ul) return;
+    ul.textContent = '';
+    const L = RT.octLog || [];
+    if (!L.length) { ul.append(el('div', { class: 'row empty' }, 'none yet')); return; }
+    for (const o of L) ul.append(el('div', { class: 'row mono' }, el('span', null, o.name), el('span', null, fmtC(o.widthCents) + ' ±' + Math.hypot(o.widthSigma, 0.5).toFixed(2) + ' c'), el('span', { class: o.conf < 0.9 ? 'c-prov' : 'c-mute' }, o.conf < 0.9 ? 'provisional' : 'p ' + o.conf.toFixed(2)), el('span', { class: 'c-mute' }, fmtTime(o.t))));
+  }
+  function octDemo() {
+    const ctx = ensureAudio(); if (!ctx) return;
+    const n = clampKey(Math.min(76, S.octNote)), u = n + 12;
+    const fl = E.target(n, S.a4, S.stretch), fu = E.target(u, S.a4, S.stretch) * Math.pow(2, S.octOff / 1200);
+    const Bl = (E.P.Bkey && E.P.Bkey[n]) || 0, Bu = (E.P.Bkey && E.P.Bkey[u]) || 0;
+    setStatus('Test: striking ' + nn(n) + ' and ' + nn(u) + ' together…');
+    setTimeout(() => safe(() => playArray(E.synth([{ f: fl, B: Bl, strings: [0], amp: 0.22 }, { f: fu, B: Bu, strings: [0], amp: 0.2 }], ctx.sampleRate, 3.2)), 'synth'), 10);
+  }
+
+  /* ================= Client ================= */
+  function clientVisitId() { const p = piano(); if (!p) return ''; return p.visits.some(v => v.id === S.clientVisit) ? S.clientVisit : curVisitId(); }
+  // y of a strike on the plot: cents from equal temperament = this piano's curve at that key + the strike's offset from target
+  function vsET(n, s) { const base = RT.curve && S.stretch === 'measured' ? RT.curve.p1[n] : E.stretchCents(n, S.stretch); return base + s.r.cents; }
+  function renderClient() {
+    if (S.tab !== 'client') return;
+    const p = piano(); if (!p) return;
+    const vid = clientVisitId(), v = p.visits.find(x => x.id === vid);
+    setT('clientTitle', p.name); setT('clientSub', v ? ' · ' + fmtDate(v.date) : '');
+    const vs = $('clientVisit'); vs.textContent = '';
+    p.visits.slice().reverse().forEach((x, i) => vs.append(new Option(fmtDate(x.date) + (i === 0 ? ' (current)' : ''), x.id)));
+    vs.value = vid;
+    for (const b of document.querySelectorAll('#kMode [data-mode]')) b.classList.toggle('on', b.getAttribute('data-mode') === S.kMode);
+    const sum = noteSummary(vid);
+    RT.clientSum = sum;
+    const pairs = Array.from(sum.values()).filter(s => s.after && s.before !== s.after);
+    const st = $('clientStats'); st.textContent = '';
+    const med = a => (a.length ? median(a) : null);
+    const pB = med(pairs.map(s => Math.abs(s.before.r.cents))), pA = med(pairs.map(s => Math.abs(s.after.r.cents)));
+    const inB = pairs.filter(s => Math.abs(s.before.r.cents) <= 1.5).length, inA = pairs.filter(s => Math.abs(s.after.r.cents) <= 1.5).length;
+    const sA = med(pairs.map(s => s.after.r.centsSigma).filter(x => x > 0));
+    const stat = (l, a, b, u) => el('div', { class: 'pn kstat' }, el('div', { class: 'lbl' }, l), el('div', { class: 'v' }, a), el('div', { class: 's' }, b != null ? el('s', null, 'before ' + b) : null, u ? (b != null ? ' · ' : '') + u : null));
+    st.append(stat('Within ±1.5 c', pairs.length ? inA + '/' + pairs.length : '–', pairs.length ? inB + '/' + pairs.length : null),
+      stat('Median |error|', pA == null ? '–' : pA.toFixed(1) + ' c', pB == null ? null : pB.toFixed(1) + ' c', sA ? 'σ ' + sA.toFixed(2) + ' c' : ''),
+      stat('Notes', String(sum.size), null, pairs.length + ' with before and after'));
+    $('clientEmpty').hidden = sum.size > 0;
+    $('playAll').disabled = !sum.size;
+    if (!RT.kbPlay) RT.kbPlay = buildKbSvg($('kbPlay'), n => playKey(n));
+    drawClientPlot();
+    renderClientPlaying();
+  }
+  function drawClientPlot() {
+    const sum = RT.clientSum || new Map();
+    const C0 = RT.curve;
+    const base = n => (C0 && S.stretch === 'measured' ? C0.p1[n] : E.stretchCents(n, S.stretch));
+    // y range: the curve plus the largest offset shown (at most 50 c; a dot further off is pinned to the edge as a triangle)
+    let cl = 0, ch = 0, off = 6;
+    for (let n = 1; n <= 88; n++) { cl = Math.min(cl, base(n)); ch = Math.max(ch, base(n)); }
+    for (const [, s] of sum) for (const x of [s.before, s.after]) if (x) off = Math.max(off, Math.min(50, Math.abs(x.r.cents) + 2));
+    const lo = Math.floor((cl - off) / 5) * 5, hi = Math.ceil((ch + off) / 5) * 5;
+    const span = hi - lo, stp = span > 80 ? 20 : span > 40 ? 10 : 5, yt = [];
+    for (let v = Math.ceil(lo / stp) * stp; v <= hi; v += stp) yt.push(v);
+    const P = plot('clientPlot', { x0: 0.5, x1: 88.5, y0: lo, y1: hi, yt, yf: v => (v > 0 ? '+' : '') + v + 'c', xt: KEY_TICKS, xf: keyLbl, padL: 34 });
+    RT.clientHits = [];
+    if (!P) return;
+    const g = P.g, d = P.d;
+    line(P, Array.from({ length: 88 }, (_, i) => [i + 1, base(i + 1)]), P.C.muted, 1.25);
+    // tolerance band around the curve (±1.5 c, the in-tune mark used everywhere)
+    g.fillStyle = P.C.good; g.globalAlpha = 0.1; g.beginPath();
+    for (let n = 1; n <= 88; n++) g.lineTo(P.X(n), P.Y(base(n) + 1.5));
+    for (let n = 88; n >= 1; n--) g.lineTo(P.X(n), P.Y(base(n) - 1.5));
+    g.fill(); g.globalAlpha = 1;
+    const mode = S.kMode;
+    for (const [n, s] of sum) {
+      const B = s.before, A = s.after && s.after !== s.before ? s.after : null, x = P.X(n);
+      if (B && A && mode === 'both') { g.strokeStyle = P.C.text2; g.lineWidth = d; g.beginPath(); g.moveTo(x, P.Y(Math.max(lo, Math.min(hi, vsET(n, B))))); g.lineTo(x, P.Y(Math.max(lo, Math.min(hi, vsET(n, A))))); g.stroke(); }
+      const dot = (q, filled) => {
+        const yv = vsET(n, q), yc = Math.max(lo, Math.min(hi, yv)), y = P.Y(yc), col = Math.abs(q.r.cents) <= 1.5 ? P.C.good : Math.abs(q.r.cents) <= 5 ? P.C.near : P.C.off;
+        if (q.r.centsSigma) { const e = Math.abs(P.Y(0) - P.Y(q.r.centsSigma)); g.strokeStyle = col; g.lineWidth = d; g.beginPath(); g.moveTo(x - 2 * d, y - e); g.lineTo(x + 2 * d, y - e); g.moveTo(x, y - e); g.lineTo(x, y + e); g.moveTo(x - 2 * d, y + e); g.lineTo(x + 2 * d, y + e); g.stroke(); }
+        if (yc !== yv) { g.fillStyle = col; g.beginPath(); const sg = yv > yc ? 1 : -1; g.moveTo(x, y - sg * 1 * d); g.lineTo(x - 4 * d, y + sg * 6 * d); g.lineTo(x + 4 * d, y + sg * 6 * d); g.fill(); RT.clientHits.push({ x: x / d, y: y / d, id: q.id, n, kind: filled ? 'after' : 'before' }); return; }
+        g.beginPath(); g.arc(x, y, 3 * d, 0, 7);
+        if (filled) { g.fillStyle = col; g.fill(); } else { g.fillStyle = P.C.bg; g.fill(); g.strokeStyle = col; g.lineWidth = 1.5 * d; g.stroke(); }
+        if (RT.nowPlayingId === q.id) { g.strokeStyle = P.C.text; g.lineWidth = d; g.beginPath(); g.arc(x, y, 6 * d, 0, 7); g.stroke(); }
+        RT.clientHits.push({ x: x / d, y: y / d, id: q.id, n, kind: filled ? 'after' : 'before' });
+      };
+      if (B && mode !== 'after') dot(B, false);
+      if (A && mode !== 'before') dot(A, true);
+    }
+  }
+  function clientPick(ev) {
+    const c = $('clientPlot'), r = c.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    let best = null, bd = 18 * 18;
+    for (const h of RT.clientHits || []) { const q = (h.x - x) ** 2 + (h.y - y) ** 2; if (q < bd) { bd = q; best = h; } }
+    if (best) { RT.nowPlayingId = best.id; playSeq([{ id: best.id, note: best.n }]); drawClientPlot(); }
+  }
+  function playKey(n) {
+    const s = (RT.clientSum || new Map()).get(n);
+    if (!s) { setT('kNow', nn(n) + ' · not recorded'); return; }
+    const A = s.after && s.after !== s.before ? s.after : null, m = S.kMode;
+    const items = m === 'before' || !A ? [{ id: s.before.id, note: n }] : m === 'after' ? [{ id: A.id, note: n }] : [{ id: s.before.id, note: n }, { gap: 0.4 }, { id: A.id, note: n }];
+    RT.kNowNote = n;
+    playSeq(items);
+  }
+  function renderClientPlaying() {
+    const pa = $('playAll'); if (pa) pa.textContent = RT.playingAll ? 'Stop' : 'Play all';
+    const sum = RT.clientSum || new Map(), now = RT.nowPlaying;
+    paintKb(RT.kbPlay, n => { const s = sum.get(n); if (!s) return n === now ? 'cur' : ''; const A = s.after && s.after !== s.before ? s.after : null, q = S.kMode === 'before' ? s.before : A || s.before; const c = Math.abs(q.r.cents); return ((S.kMode !== 'before' && !A ? 'sample' : c <= 1.5 ? 'good' : c <= 5 ? 'near' : 'off') + (n === now ? ' cur' : '')).trim(); });
+    const n = now || RT.kNowNote, s = n && sum.get(n);
+    if (s) { const A = s.after && s.after !== s.before ? s.after : null; setT('kNow', nn(n) + ' · before ' + fmtC(s.before.r.cents) + ' c' + (A ? ' → after ' + fmtC(A.r.cents) + ' c' : '')); }
+    if (!now && RT.nowPlayingId) { RT.nowPlayingId = null; if (S.tab === 'client') drawClientPlot(); }
+  }
+  function playAll() {
+    if (RT.playingAll) { stopClips(); return; }
+    const sum = noteSummary(clientVisitId()), items = [];
+    for (const n of Array.from(sum.keys()).sort((a, b) => a - b)) {
+      const s = sum.get(n), A = s.after && s.after !== s.before ? s.after : null;
+      if (S.kMode === 'after') { if (A) items.push({ id: A.id, note: n }, { gap: 0.25 }); }
+      else if (S.kMode === 'before' || !A) items.push({ id: s.before.id, note: n }, { gap: 0.25 });
+      else items.push({ id: s.before.id, note: n }, { gap: 0.4 }, { id: A.id, note: n }, { gap: 0.8 });
+    }
+    if (items.length) playSeq(items, true);
+  }
+  function present(on) { $('app').classList.toggle('present', !!on); if (on) showTab('client'); else requestAnimationFrame(() => safe(renderTab, 'tab')); }
+  /* ================= Beat wave ================= */
+  // The last 3 s of the band-passed partial as a filled min/max envelope, 10 ms per column, scrolling in real time.
+  // A raw ring of 3.5 s is kept, so when the partial changes (a new note was read) the whole window is re-filtered at once
+  // and the wave of the strike that was just read appears, not only what comes after it.
+  const WV = { sr: 0, raw: null, rw: 0, filled: 0, hop: 0, N: 300, mn: null, mx: null, col: 0, cn: 0, cmin: 0, cmax: 0, b: null, z1: 0, z2: 0, f: 0, last: 0, at: 0 };
+  function waveInit(sr) {
+    WV.sr = sr; WV.raw = new Float32Array(Math.round(3.5 * sr)); WV.rw = 0; WV.filled = 0; WV.hop = Math.round(0.01 * sr);
+    WV.mn = new Float32Array(WV.N); WV.mx = new Float32Array(WV.N); WV.col = 0;
+    waveSetF(RT.waveF || 440);
+  }
+  function waveCoef(f) {
+    const sr = WV.sr, q = Math.max(4, Math.min(30, f / 12)), w = 2 * Math.PI * Math.min(f, 0.45 * sr) / sr, al = Math.sin(w) / (2 * q), a0 = 1 + al;
+    return { b0: al / a0, b2: -al / a0, a1: (-2 * Math.cos(w)) / a0, a2: (1 - al) / a0 };
+  }
+  function waveFeed(x, store) {
+    const b = WV.b; if (!b) return;
+    let z1 = WV.z1, z2 = WV.z2, cn = WV.cn, mn = WV.cmin, mx = WV.cmax;
+    const raw = WV.raw, L = raw ? raw.length : 0;
+    for (let i = 0; i < x.length; i++) {
+      const v = x[i];
+      if (store) { raw[WV.rw] = v; WV.rw = (WV.rw + 1) % L; if (WV.filled < L) WV.filled++; }
+      const y = b.b0 * v + z1; z1 = -b.a1 * y + z2; z2 = b.b0 * 0 + b.b2 * v - b.a2 * y;
+      if (y < mn) mn = y; if (y > mx) mx = y;
+      if (++cn >= WV.hop) { WV.mn[WV.col] = mn; WV.mx[WV.col] = mx; WV.col = (WV.col + 1) % WV.N; cn = 0; mn = 0; mx = 0; }
+    }
+    WV.z1 = z1; WV.z2 = z2; WV.cn = cn; WV.cmin = mn; WV.cmax = mx;
+  }
+  function waveIn(x) { if (!WV.raw) return; waveFeed(x, true); WV.at = performance.now(); }
+  function waveSetF(f) {
+    if (!WV.sr) return;
+    WV.f = f; WV.b = waveCoef(f); WV.z1 = WV.z2 = 0; WV.cn = 0; WV.cmin = WV.cmax = 0;
+    WV.mn.fill(0); WV.mx.fill(0); WV.col = 0;
+    if (!WV.filled) return;
+    const L = WV.raw.length, n = WV.filled, s0 = (WV.rw - n + L) % L;
+    // re-filter the stored audio oldest first (two slices of the ring)
+    if (s0 + n <= L) waveFeed(WV.raw.subarray(s0, s0 + n), false);
+    else { waveFeed(WV.raw.subarray(s0, L), false); waveFeed(WV.raw.subarray(0, (s0 + n) - L), false); }
+  }
+  // draws the envelope; opts.expect = expected beats/s (dashed overlay)
+  function drawBeatWave(id, opts) {
+    const c = $(id), g = fitCanvas(c);
+    if (!g || c.width < 4) return;
+    const w = c.width, h = c.height, C = colors(), d = DPR(), N = WV.N;
+    g.clearRect(0, 0, w, h);
+    const mid = h / 2, top = 4 * d, bot = h - 12 * d, amp = (bot - top) / 2, cy = top + amp;
+    g.strokeStyle = C.line; g.lineWidth = 1;
+    g.font = (9 * d) + 'px ' + (getComputedStyle(document.documentElement).getPropertyValue('--mono') || 'monospace');
+    g.fillStyle = C.muted; g.textBaseline = 'top'; g.textAlign = 'center';
+    for (let s = 0; s <= 3; s++) { const x = Math.round(w - (s / 3) * (w - 1)) + 0.5; g.beginPath(); g.moveTo(x, top); g.lineTo(x, bot); g.stroke(); g.fillText(s ? '−' + s + 's' : 'now', Math.min(w - 10 * d, Math.max(10 * d, x)), bot + 1 * d); }
+    g.beginPath(); g.moveTo(0, Math.round(cy) + 0.5); g.lineTo(w, Math.round(cy) + 0.5); g.stroke();
+    if (!WV.mn) return;
+    let pk = 0;
+    for (let i = 0; i < N; i++) pk = Math.max(pk, -WV.mn[i], WV.mx[i]);
+    const sc = pk > 1e-5 ? amp / pk : 0;
+    const cw = w / N;
+    g.fillStyle = C.beat; g.globalAlpha = 0.7;
+    const env = new Float32Array(N);
+    for (let j = 0; j < N; j++) {
+      const i = (WV.col + j) % N, lo = WV.mn[i], hi = WV.mx[i];
+      env[j] = Math.max(-lo, hi);
+      const y0 = cy - hi * sc, y1 = cy - lo * sc;
+      g.fillRect(j * cw, y0, Math.max(1, cw + 0.5), Math.max(d, y1 - y0));
+    }
+    g.globalAlpha = 1;
+    if (opts && opts.expect > 0.05 && sc) {
+      // expected beating: |cos(pi f t)| under a running peak envelope, phase set at the window's peak
+      const per = Math.max(1, Math.round(100 / opts.expect)), A = new Float32Array(N);
+      for (let j = 0; j < N; j++) { let m = 0; for (let k = Math.max(0, j - per); k <= Math.min(N - 1, j + per); k++) m = Math.max(m, env[k]); A[j] = m; }
+      let j0 = 0; for (let j = 0; j < N; j++) if (env[j] > env[j0]) j0 = j;
+      g.strokeStyle = C.text; g.lineWidth = d; g.setLineDash([3 * d, 3 * d]);
+      for (const sgn of [1, -1]) { g.beginPath(); for (let j = 0; j < N; j++) { const v = A[j] * Math.abs(Math.cos(Math.PI * opts.expect * (j - j0) * 0.01)); const y = cy - sgn * v * sc; if (j) g.lineTo(j * cw, y); else g.moveTo(0, y); } g.stroke(); }
+      g.setLineDash([]);
+    }
+    if (!pk) { g.fillStyle = C.muted; g.textBaseline = 'middle'; g.fillText('no signal at ' + Math.round(WV.f) + ' Hz', w / 2, cy - 8 * d); }
+  }
+
+  /* ================= Frame loop ================= */
+  let drawNeedle = null, lastTs = 0, fpsN = 0, fpsT = 0;
   function frame(ts) {
     const dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0.016;
     lastTs = ts;
     RT.fps = RT.fps ? RT.fps + 0.05 * (1 / Math.max(dt, 1e-3) - RT.fps) : 60;
-    const target = RT.disp && RT.disp.cents != null && isFinite(RT.disp.cents) ? Math.max(-50, Math.min(50, RT.disp.cents)) : null;
-    const nd = $('needle');
-    if (nd) {
-      if (target == null) { if (drawNeedle == null) drawNeedle = 0; }
-      else if (drawNeedle == null || reduceMotion) drawNeedle = target;
-      else drawNeedle += (target - drawNeedle) * (1 - Math.exp(-dt / 0.09));
-      nd.setAttribute('transform', 'translate(' + (mpos(drawNeedle) - METER.cx).toFixed(2) + ' 0)');
-    }
-    drawStrobe(dt, target);
-    drawLive();
+    fpsN++; if (ts - fpsT > 1000) { RT.fpsSec = fpsN * 1000 / (ts - fpsT); fpsN = 0; fpsT = ts; }
+    try {
+      if (S.tab === 'tune') {
+        const target = RT.disp && RT.disp.cents != null && isFinite(RT.disp.cents) ? Math.max(-50, Math.min(50, RT.disp.cents)) : null;
+        const nd = $('needle');
+        if (nd) {
+          if (target == null) { if (drawNeedle == null) drawNeedle = 0; }
+          else if (drawNeedle == null || reduceMotion) drawNeedle = target;
+          else drawNeedle += (target - drawNeedle) * (1 - Math.exp(-dt / 0.09));
+          nd.setAttribute('transform', 'translate(' + (mpos(drawNeedle) - METER.cx).toFixed(2) + ' 0)');
+        }
+        renderStatus();
+        if (!S.debug || window.innerWidth >= 900) drawBeatWave('tuneWave');
+        drawLive();
+      } else if (S.tab === 'check') {
+        const sug = currentSug();
+        drawBeatWave('checkWave', { expect: sug ? sug.expect : 0 });
+      } else if (S.tab === 'oct') {
+        drawBeatWave('octWave');
+      } else if (S.tab === 'sweep' && SW.running && ts - (RT.swTick || 0) > 500) { RT.swTick = ts; setT('swTime', fmtDur(sweepStats().time)); }
+    } catch (e) { if (!RT.frameErr) { RT.frameErr = 1; console.error('frame', e); } }
     requestAnimationFrame(frame);
   }
-  function drawStrobe(dt, cents) {
-    const c = $('strobe'), g = fitCanvas(c);
-    if (!g) return;
-    const w = c.width, h = c.height, C = colors(), d = DPR();
-    if (cents != null && !reduceMotion) strobePhase += Math.max(-400, Math.min(400, cents * 8)) * d * dt;
-    g.clearRect(0, 0, w, h);
-    const P = 18 * d;
-    const ac = cents == null ? 99 : Math.abs(cents);
-    g.fillStyle = cents == null ? C.line : ac <= 1 ? C.good : ac <= 5 ? C.near : C.off;
-    g.globalAlpha = cents == null ? 0.6 : 0.9;
-    const off = ((strobePhase % P) + P) % P;
-    for (let x = off - P; x < w; x += P) g.fillRect(x, 0, P / 2, h);
-    g.globalAlpha = 1;
-  }
 
-  /* ---------------- Events ---------------- */
+  /* ================= Events ================= */
   function on(id, ev, fn) {
     const e = $(id);
     if (e) e.addEventListener(ev, (...a) => { try { const r = fn(...a); if (r && r.catch) r.catch(err => console.error(id, err)); } catch (err) { console.error(id, err); } });
   }
-  function fillNoteSelect(sel) {
+  function fillNoteSelect(sel, max) {
+    if (!sel) return;
     sel.textContent = '';
-    for (let n = 1; n <= 88; n++) sel.append(new Option(E.noteName(n) + ' (key ' + n + ')', String(n)));
+    for (let n = 1; n <= (max || 88); n++) sel.append(new Option(E.noteName(n), String(n)));
   }
   function freshDisplay() {
     RT.lastAccepted = null; RT.pending = null;
     RT.disp = { note: S.lock || 0, cents: null, final: false, live: false, conf: null, r: null, prov: false };
     RT.needle = null;
   }
+  let reTab = 0;
+  function relayout() { if (reTab) return; reTab = requestAnimationFrame(() => { reTab = 0; themeColors = null; safe(renderTab, 'relayout'); }); }
   function bind() {
-    for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => safe(() => showTab(b.getAttribute('data-tab')), 'tab'));
-    const tl = document.querySelector('.seg');
+    for (const b of document.querySelectorAll('.top [data-tab]')) b.addEventListener('click', () => safe(() => { RT.octAuto = false; showTab(b.getAttribute('data-tab')); }, 'tab'));
+    const tl = document.querySelector('.top .seg');
     if (tl) tl.addEventListener('keydown', ev => {
-      const tabs = ['tune', 'check', 'client'], i = tabs.indexOf(S.tab);
-      if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
-        const j = (i + (ev.key === 'ArrowRight' ? 1 : 2)) % 3;
-        showTab(tabs[j]); $('tb-' + tabs[j]).focus(); ev.preventDefault();
-      }
+      const i = TABS.indexOf(S.tab);
+      if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') { const j = (i + (ev.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length; showTab(TABS[j]); $('tb-' + TABS[j]).focus(); ev.preventDefault(); }
     });
-    on('btnMic', 'click', startMic);
+    on('btnMic', 'click', () => (RT.mic ? stopAll() : startMic()));
     on('btnLoad', 'click', () => { ensureAudio(); $('fileLoad').click(); });
     on('btnRecord', 'click', () => { ensureAudio(); $('fileRecord').click(); });
     on('btnStop', 'click', stopAll);
-    on('fileLoad', 'change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; return loadFile(f); });
-    on('fileRecord', 'change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; return loadFile(f); });
+    on('fileLoad', 'change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; closeSheet('demoSheet'); return loadFile(f); });
+    on('fileRecord', 'change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; closeSheet('demoSheet'); return loadFile(f); });
     on('micMsgClose', 'click', () => { $('micMsg').hidden = true; });
-    on('micMsgDemo', 'click', () => { $('micMsg').hidden = true; showTab('tune'); $('demoBox').open = true; $('demoStrike').focus(); });
 
     on('lockBtn', 'click', () => setLock(S.lock ? 0 : (RT.disp.note || S.sel || 49)));
     on('prevNote', 'click', () => stepNote(-1));
     on('nextNote', 'click', () => stepNote(1));
     on('cardLock', 'click', () => setLock(S.lock === S.sel ? 0 : S.sel));
-    on('btnDebug', 'click', () => { S.debug = !S.debug; saveSettings(); renderDebugToggle(); if (S.debug) $('debugPanel').scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' }); });
-
-    on('checkHintGo', 'click', () => {
-      const h = RT.hint;
-      if (!h) return;
-      S.checkNote = h.note; S.checkId = h.id; RT.checkRes = null;
-      showTab('check', true);
+    on('btnDebug', 'click', () => { S.debug = !S.debug; saveSettings(); if (S.tab !== 'tune') showTab('tune'); renderDebugToggle(); });
+    // debug: tap a panel to make it the large one, tap again to go back to the grid
+    const dg = $('debugPanel');
+    if (dg) dg.addEventListener('click', ev => {
+      const pn = ev.target.closest('.pn'); if (!pn || ev.target.closest('button')) return;
+      const was = pn.classList.contains('focus');
+      for (const q of dg.querySelectorAll('.pn.focus')) q.classList.remove('focus');
+      if (!was) pn.classList.add('focus');
+      dg.classList.toggle('has-focus', !was);
+      RT.sgBuf = null;
+      requestAnimationFrame(() => { sizeCanvases(); drawStatic(); });
     });
-    on('checkHintX', 'click', () => { RT.hint = null; renderHint(); });
+    on('bannerGo', 'click', () => showTab('sweep'));
 
-    on('demoNote', 'change', e => { S.demo.note = clampKey(+e.target.value); });
+    on('demoNote', 'change', e => { S.demo.note = clampKey(+e.target.value); if (S.tab === 'sweep') sweepJump(S.demo.note); });
     on('demoStrings', 'change', e => { S.demo.strings = Math.max(1, Math.min(3, +e.target.value || 3)); renderDemo(); });
     on('demoOff', 'input', e => { S.demo.off = +e.target.value; renderDemo(); });
     on('demoSpread', 'input', e => { S.demo.spread = +e.target.value; renderDemo(); });
     on('demoStrike', 'click', demoStrike);
     on('demoCloser', 'click', demoCloser);
     on('demoNext', 'click', demoNext);
+    on('demoMore', 'click', () => openSheet('demoSheet'));
+    on('demoSheetX', 'click', () => closeSheet('demoSheet'));
     for (const b of document.querySelectorAll('[data-noise]')) b.addEventListener('click', () => safe(() => playNoise(b.getAttribute('data-noise')), 'noise'));
 
+    // sweep
+    for (const b of document.querySelectorAll('#swPass [data-pass]')) b.addEventListener('click', () => safe(() => sweepPass(b.getAttribute('data-pass')), 'pass'));
+    on('swRestart', 'click', () => sweepReset());
+    on('swRedo', 'click', sweepRedo);
+    on('swLock', 'click', () => lockCurve(!(piano() && piano().curveLock)));
+    RT.kbSweep = buildKbSvg($('swKb'), n => sweepJump(n));
+
+    // check
     on('checkNote', 'change', e => { S.checkNote = clampKey(+e.target.value); S.checkId = ''; RT.checkRes = null; renderCheck(); });
-    on('checkOff', 'input', e => { S.checkOff = +e.target.value; $('checkOffOut').textContent = fmtC(S.checkOff) + ' cents'; });
+    on('chkPrev', 'click', () => stepNote(-1));
+    on('chkNext', 'click', () => stepNote(1));
+    on('checkOff', 'input', e => { S.checkOff = +e.target.value; setT('checkOffOut', fmtC(S.checkOff) + ' c'); });
     on('checkDemo', 'click', checkDemo);
 
+    // octave
+    on('octNote', 'change', e => { S.octNote = Math.min(76, clampKey(+e.target.value)); });
+    on('octOff', 'input', e => { S.octOff = +e.target.value; setT('octOffOut', fmtC(S.octOff) + ' c'); });
+    on('octDemo', 'click', octDemo);
+
+    // client
     on('clientVisit', 'change', e => { S.clientVisit = e.target.value; stopClips(); renderClient(); });
+    for (const b of document.querySelectorAll('#kMode [data-mode]')) b.addEventListener('click', () => safe(() => { S.kMode = b.getAttribute('data-mode'); renderClient(); }, 'mode'));
+    on('clientPlot', 'click', clientPick);
     on('playAll', 'click', playAll);
     on('presentOn', 'click', () => present(true));
     on('presentOff', 'click', () => present(false));
 
+    // piano and visit
     on('pianoChip', 'click', () => openSheet('pianoSheet'));
     on('pianoSheetX', 'click', () => closeSheet('pianoSheet'));
     on('continueBtn', 'click', () => { closeSheet('pianoSheet'); const p = piano(); if (p) { p.used = Date.now(); DB.putPiano(p); } });
@@ -3628,7 +4134,8 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
       $('newPianoName').value = '';
       closeSheet('pianoSheet');
       await switchPiano(p.id);
-      setStatus('Started ' + p.name + '. Strike each key once before tuning.');
+      showTab('sweep');
+      setStatus('Started ' + p.name + '. Run the before pass first: it measures inharmonicity for this piano.');
     });
     on('newPianoName', 'keydown', e => { if (e.key === 'Enter') $('pianoAdd').click(); });
     on('newVisit', 'click', () => { RT.newVisitAsk = true; renderPianoSheet(); $('newVisitYes').focus(); });
@@ -3647,6 +4154,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
       setStatus('New visit started for ' + p.name + '. The tuning curve carries over.');
     });
 
+    // settings
     on('btnSettings', 'click', () => openSheet('settingsSheet'));
     on('settingsX', 'click', () => closeSheet('settingsSheet'));
     on('pianoRename', 'click', async () => {
@@ -3655,26 +4163,29 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
       p.name = name.slice(0, 80);
       await DB.putPiano(p);
       renderChip(); renderClient();
-      setStatus('Renamed to ' + p.name + '.');
     });
     on('pianoName', 'keydown', e => { if (e.key === 'Enter') $('pianoRename').click(); });
     on('a4', 'change', e => {
       const v = parseFloat(e.target.value);
-      if (isFinite(v) && v >= 400 && v <= 480) { S.a4 = Math.round(v * 10) / 10; saveSettings(); updateCurve(); setStatus('A4 set to ' + S.a4 + ' Hz.'); }
+      if (isFinite(v) && v >= 400 && v <= 480) { S.a4 = Math.round(v * 10) / 10; saveSettings(); updateCurve(); }
       else setStatus('A4 must be between 400 and 480 Hz.', true);
       renderAll(); renderSettings();
     });
     on('stretch', 'change', e => { S.stretch = e.target.value; saveSettings(); renderAll(); renderSettings(); });
-    on('theme', 'change', e => { S.theme = e.target.value; saveSettings(); applyTheme(); if (S.debug) drawStatic(); });
-    window.addEventListener('resize', () => { if (S.debug) drawStatic(); });
+    on('theme', 'change', e => { S.theme = e.target.value; saveSettings(); applyTheme(); relayout(); });
+    on('testBarOpt', 'change', e => { S.testBar = e.target.value !== '0'; saveSettings(); renderAll(); relayout(); });
+    for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', ev => { if (ev.target === d) closeSheet(d.id); });
+
+    if (window.ResizeObserver) new ResizeObserver(() => { RT.sgBuf = null; relayout(); }).observe($('main'));
+    else window.addEventListener('resize', relayout);
     if (window.matchMedia) {
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
-      const fn = () => { themeColors = null; if (S.debug) drawStatic(); };
+      const fn = () => { if (S.theme === 'auto') { applyTheme(); relayout(); } };
       if (mq.addEventListener) mq.addEventListener('change', fn);
     }
   }
 
-  /* ---------------- Boot ---------------- */
+  /* ================= Boot ================= */
   async function start(d) {
     try {
       loadSettings();
@@ -3682,23 +4193,22 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.45)}
     } catch (e) { console.error('state', e); }
     applyTheme();
     if (!E) { setStatus('The analysis engine failed to load, so nothing can be measured.', true); return; }
-    safe(() => { fillNoteSelect($('demoNote')); fillNoteSelect($('checkNote')); }, 'selects');
+    safe(() => { fillNoteSelect($('demoNote')); fillNoteSelect($('checkNote')); fillNoteSelect($('octNote'), 76); }, 'selects');
     safe(buildMeter, 'meter');
     safe(buildKeyboard, 'keyboard');
     safe(bind, 'bind');
     if (S.lock) RT.disp = { note: S.lock, cents: null, final: false, live: false, conf: null, r: null, prov: false };
-    safe(() => showTab(S.tab), 'tab');
     try { await loadData(); } catch (e) {
       console.error('data', e); RT.storage = 'memory';
       if (!RT.pianos.length) { RT.pianos = [newPiano('Test piano')]; S.pianoId = RT.pianos[0].id; }
       updateCurve();
     }
+    safe(() => showTab(S.tab), 'tab');
     safe(renderAll, 'render');
     requestAnimationFrame(frame);
-    // open on "which piano?" so starting a new or existing piano is one tap
     if (!(d && d.S)) safe(() => openSheet('pianoSheet'), 'sheet');
   }
-  window.__etd = { S, RT, showTab, setLock };
+  window.__etd = { S, RT, SW, showTab, setLock, sweepJump, lockCurve, sweepStats, WV };
   try { window.claude?.hot?.snapshot?.(() => ({ S })); } catch (e) { /* ignore */ }
   try {
     if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d || {}));
