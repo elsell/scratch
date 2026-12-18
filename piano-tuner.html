@@ -541,6 +541,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   const nearestKey = (f, a4) => Math.round(49 + 12 * Math.log2(f / a4));
   // Which partial to measure pitch on: phone mics are weak in the low bass.
   const measurePartial = n => (n >= 28 ? 1 : n >= 16 ? 2 : 4);
+  // The partial actually read for the pitch (Round 6): C3-D#4 read the 2nd partial, whose unison is far steadier than a
+  // weak, deeply beating fundamental on real pianos; the result is still reported on partial measurePartial(n).
+  const readPartial = n => (n >= 40 ? 1 : n >= 16 ? 2 : 4);
 
   const hannCache = {};
   function hann(N) {
@@ -574,6 +577,41 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     }
     const f = (a + b) / 2;
     return { f, p: gPow(seg, sr, f) };
+  }
+
+  // Power-weighted mean frequency of one partial (Round 6, strike-to-strike stability).
+  // The partial is demodulated near f in short Hann frames (long enough to separate it from its neighbours,
+  // short enough to keep every string of the unison in band); the phase advance between frames, weighted by
+  // the frames' power, gives sum(A_i^2 f_i) / sum(A_i^2) over the components: a unison that beats reads the same
+  // whatever the beat phase, and no peak-shape bias. Returns {f, fa, fb, w}: fa, fb from each half (by weight).
+  function pwFreq(x, sr, i0, i1, f, f0) {
+    const L = Math.max(256, Math.round(Math.min(0.25, Math.max(0.045, 6 / f0)) * sr)), H = Math.max(32, L >> 2);
+    if (i1 - i0 < L + 2 * H) return null;
+    const w = new Float64Array(L); for (let i = 0; i < L; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * (i + 0.5) / L);
+    let fc = f;
+    for (let it = 0; it < 2; it++) {
+      const om = 2 * Math.PI * fc / sr, c = new Float64Array(L), s = new Float64Array(L);
+      for (let i = 0; i < L; i++) { c[i] = w[i] * Math.cos(om * i); s[i] = -w[i] * Math.sin(om * i); }
+      const zr = [], zi = [];
+      for (let a = i0; a + L <= i1; a += H) { let re = 0, im = 0; for (let i = 0; i < L; i++) { const v = x[a + i]; re += v * c[i]; im += v * s[i]; } zr.push(re); zi.push(im); }
+      const M = zr.length; if (M < 3) return null;
+      const dph = new Float64Array(M - 1), wt = new Float64Array(M - 1); let W = 0;
+      const rot = om * H; // the demodulator's own phase advance over one hop
+      for (let m = 0; m < M - 1; m++) {
+        // z_{m+1} conj(z_m) turns by 2 pi f H / sr; take off the demodulator's advance, keep the small residual
+        const re = zr[m + 1] * zr[m] + zi[m + 1] * zi[m], im = zi[m + 1] * zr[m] - zr[m + 1] * zi[m];
+        let d = Math.atan2(im, re) - rot; d -= 2 * Math.PI * Math.round(d / (2 * Math.PI)); // residual near 0
+        dph[m] = d; wt[m] = Math.sqrt(re * re + im * im); W += wt[m]; // |z_m||z_m+1|: power weight
+      }
+      if (!(W > 0)) return null;
+      let acc = 0, half = -1, accA = 0, wA = 0;
+      for (let m = 0; m < M - 1; m++) { acc += wt[m] * dph[m]; if (half < 0) { accA += wt[m] * dph[m]; wA += wt[m]; if (wA >= W / 2) half = m; } }
+      const toHz = sr / (2 * Math.PI * H), fn = fc + toHz * acc / W;
+      const fa = fc + toHz * accA / wA, fb = W - wA > 0 ? fc + toHz * (acc - accA) / (W - wA) : fa;
+      if (it === 1 || Math.abs(fn - fc) < 0.02 * f0 / 6) return { f: fn, fa, fb, w: W };
+      fc = fn;
+    }
+    return null;
   }
 
   // YIN pitch estimate on x[i0..i0+len), searching fmin..fmax. Returns {f, q} (q: 1 = perfectly periodic).
@@ -699,6 +737,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     minLateRise: -2, // dB, partials 0.35 s after vs just before the onset
     maxGrow: 6,      // dB the note's partials may grow between the onset and 0.15 s later
     endFlux: 20,     // onset flux needed to end the previous strike's segment early (room noise: 99% under 16)
+    pm: 'pw',        // precise pitch: 'pw' power-weighted phase slope over the strike (Round 6), 'peak' the old single-window peak
+    pAt: 0.1,        // seconds after the onset where the pitch reading starts (skips the hammer transient)
+    pMax: 2.6,       // seconds after the onset where it stops (and never past the next strong onset)
     early: 0,        // seconds: also send a first look at the strike this long after the onset (0 = off)
   };
 
@@ -1113,12 +1154,27 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     // 3. Precise pitch: measure on the chosen partial; if it is weak, use the strongest partial instead.
     const pSeg = Math.min(avail - Math.round(0.04 * sr), Math.round((T > 1000 ? 0.35 : 0.9) * sr));
     const seg = windowed(x, on + Math.round(0.04 * sr), Math.max(2048, pSeg));
-    let k = measurePartial(n);
+    let k = P.pm === 'pw' ? readPartial(n) : measurePartial(n);
     const pk = best.pts.find(p => p.k === k);
     if (!pk || pk.snr < 12) { const alt = best.pts.filter(p => p.k <= 4).sort((a, b) => b.snr - a.snr)[0]; if (alt) k = alt.k; }
     const Bn = (P.Bkey && P.Bkey[n]) || Bguess(n); // measured inharmonicity of this piano when known
     const fk0 = k * T * Math.sqrt(1 + Bn * k * k);
-    const pp = peakSearch(seg, sr, fk0, 45);
+    let pp = peakSearch(seg, sr, fk0, 45), pw = null;
+    if (P.pm === 'pw') {
+      // Round 6 (strike-to-strike stability): the reading is the power-weighted frequency of the partial from P.pAt to
+      // the end of the strike (never into the next strike), so a beating unison reads the same whatever its phase,
+      // and the same partial is read on every strike of a key (a switch to another partial moves the reading by the
+      // error of the assumed inharmonicity: 2-4 c seen on real strikes).
+      const sA = info && info.beatEnd !== undefined ? info.beatEnd : info && info.nextOnset; // strong onsets only (weak ones are room noise)
+      const i1 = Math.min(x.length, sA ? sA - Math.round(0.02 * sr) : x.length, on + Math.round(P.pMax * sr));
+      const i0 = on + Math.round(P.pAt * sr);
+      const read = j => { const q = peakSearch(seg, sr, j * T * Math.sqrt(1 + Bn * j * j), 45), r = pwFreq(x, sr, i0, i1, q.f, T);
+        return r && Math.abs(cents(r.f, q.f)) < 30 ? r : null; };
+      pw = read(k);
+      const k0 = readPartial(n);
+      if (k !== k0) { const p0 = read(k0); if (p0 && (!pw || p0.w > pw.w * 1e-3)) { k = k0; pw = p0; } } // keep the key's own partial unless it is 30 dB down
+      if (pw) pp = { f: pw.f, p: pp.p };
+    }
     // read on another partial: convert through the assumed inharmonicity (rough)
     const km = measurePartial(n), ratio = j => j * Math.sqrt(1 + Bn * j * j);
     // measured curve: T is the string's nominal fundamental (f_k = k T sqrt(1 + B k^2)), so compare like with like;
@@ -1127,7 +1183,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     // Uncertainty of the reading (Round 6): the same partial read on each half of the window. Frequency variance
     // scales as N^-3 (Cramer-Rao), so the full-window sigma is about |a - b| / 4; floored at 0.05 c (resolution).
     let centsSigma = null;
-    { const h = Math.max(1024, Math.floor(pSeg / 2)), a0 = on + Math.round(0.04 * sr);
+    // pw: the two halves (by weight) of the reading; x1.25 and a 0.1 c floor make 95% of real repeat strikes fall within 2 sigma
+    if (pw) centsSigma = Math.hypot(1.25 * Math.abs(cents(pw.fa, pw.fb)) / 2, 0.1);
+    else { const h = Math.max(1024, Math.floor(pSeg / 2)), a0 = on + Math.round(0.04 * sr);
       if (a0 + 2 * h <= x.length) {
         const fa = peakSearch(windowed(x, a0, h), sr, pp.f, 30).f, fb = peakSearch(windowed(x, a0 + h, h), sr, pp.f, 30).f;
         if (fa > 0 && fb > 0) centsSigma = Math.hypot(Math.abs(cents(fa, fb)) / 4, 0.05);
@@ -1248,7 +1306,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     return full;
   }
 
-  g.ETD = { P, fft, spectrum, pitch, liveFrame, noteName, cents, target, stretchCents, nearestKey, measurePartial, yin, gPow, peakSearch, windowed, beatAnalysis, Detector, analyzeStrike, checkSuggestions, analyzeCheck, synth, SYN, INTERVALS, mlp };
+  g.ETD = { P, pwFreq, fft, spectrum, pitch, liveFrame, noteName, cents, target, stretchCents, nearestKey, measurePartial, yin, gPow, peakSearch, windowed, beatAnalysis, Detector, analyzeStrike, checkSuggestions, analyzeCheck, synth, SYN, INTERVALS, mlp };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 // Strike/non-strike model: gradient-boosted trees trained on 12,000 piano+noise mixes (see tests/README.md).
@@ -2219,9 +2277,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     RT.fitModel = M; RT.meas = meas;
     RT.fitCurve = I.curve(S.a4, M);
     const p = piano(), lk = p && p.curveLock && p.curveLock.M;
+    // Targets never move with ordinary strikes: a locked curve if there is one, otherwise a snapshot of the fit
+    // taken once per visit (or after Unlock). Only Lock, Unlock or a new visit changes it.
+    const key = ((p && p.id) || '') + ':' + curVisitId() + ':' + S.a4;
     if (lk) M = Object.assign({}, lk, { locked: true });
+    else { if (!RT.tgtSnap || RT.tgtSnap.key !== key) RT.tgtSnap = { key, M: Object.assign({}, M, { snapshot: true }) }; M = RT.tgtSnap.M; }
     RT.model = M;
-    RT.curve = lk ? I.curve(S.a4, M) : RT.fitCurve;
+    RT.curve = I.curve(S.a4, M);
     E.P.curveCents = RT.curve.cents;
     E.P.Bkey = RT.curve.B;
   }
@@ -2281,6 +2343,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const meta = RT.strikes.find(s => s.id === id);
     if (!meta) return;
     for (const k of ['depth', 'rate', 'frac', 'clean', 'beatDur', 'spreadCents']) if (k in rf) meta.r[k] = rf[k];
+    const sg = Math.hypot(meta.r.centsSigma || 0.3, rf.centsSigma || 0.3);
+    if (isFinite(rf.cents) && Math.abs(rf.cents - meta.r.cents) > 2 * sg) for (const k of ['cents', 'centsSigma', 'freq']) if (k in rf) meta.r[k] = rf[k];
     meta.r.stage = 'final';
     const clip = makeClip(x, sr, info);
     const ab = await DB.getClip(id);
@@ -2427,7 +2491,19 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     try { rf = E.analyzeStrike(x, sr, info, { a4: S.a4, stretch: S.stretch, lock: ent.note }); } catch (e) { rf = null; }
     if (!(rf && rf.ok)) return;
     RT.uni = unisonVerdict(ent.uniBefore, rf);
-    if (RT.disp && RT.disp.r && RT.disp.note === ent.note) { RT.disp.r = Object.assign({}, RT.disp.r, { depth: rf.depth, rate: rf.rate, frac: rf.frac, beatDur: rf.beatDur, clean: rf.clean }); }
+    if (RT.disp && RT.disp.r && RT.disp.note === ent.note) {
+      const up = { depth: rf.depth, rate: rf.rate, frac: rf.frac, beatDur: rf.beatDur, clean: rf.clean };
+      // the early look's cents stand unless the full ring disagrees by more than 2 sigma
+      const e0 = RT.disp.r, sg = Math.hypot(e0.centsSigma || 0.3, rf.centsSigma || 0.3);
+      if (isFinite(rf.cents) && Math.abs(rf.cents - e0.cents) > 2 * sg) {
+        Object.assign(up, { cents: rf.cents, centsSigma: rf.centsSigma, freq: rf.freq });
+        RT.disp.cents = rf.cents; RT.needle = rf.cents;
+        if (RT.lastAccepted && RT.lastAccepted.id === ent.id) RT.lastAccepted.cents = rf.cents;
+        RT.finalSwaps = (RT.finalSwaps || 0) + 1;
+      }
+      RT.disp.r = Object.assign({}, RT.disp.r, up);
+      if (RT.lastAccepted && RT.lastAccepted.id === ent.id) RT.lastAccepted.r = RT.disp.r;
+    }
     if (ent.id) updateStrikeFinal(ent.id, x, sr, rf, info).catch(e => storageWarn(e));
     renderTuner();
   }
@@ -2596,6 +2672,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       const pk = E.peakSearch(seg, sr, rk * (S.lock ? T : fFund), 50);
       const c = E.cents(pk.f, rk * T);
       if (!isFinite(c) || Math.abs(c) > 60) return;
+      if (RT.disp.final && RT.disp.r) return; // a settled reading is never moved by the live needle
       RT.needle = RT.needle == null ? c : RT.needle + 0.4 * (c - RT.needle);
       RT.disp.cents = RT.needle;
       RT.disp.live = true;
@@ -3601,7 +3678,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function lockCurve(on) {
     const p = piano(); if (!p) return;
     if (on) { p.curveLock = { M: Object.assign({}, RT.fitModel), at: new Date().toISOString(), n: (RT.fitModel && RT.fitModel.nMeas) || 0, d: SW.stab && SW.stab.d }; }
-    else delete p.curveLock;
+    else { delete p.curveLock; RT.tgtSnap = null; }
     DB.putPiano(p); updateCurve(); renderSweep(); renderBanner();
   }
   function renderSweepMsg() { const m = SW.msg; const e = $('swMsg'); if (!e || !m) return; e.textContent = m.t; e.className = 'smsg' + (m.k ? ' s-' + m.k : ''); }
@@ -3981,6 +4058,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function present(on) { $('app').classList.toggle('present', !!on); if (on) showTab('client'); else requestAnimationFrame(() => safe(renderTab, 'tab')); }
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '6.6', id: '', at: '2026-12-18T20:10:10Z', items: [
+      'Tune: the same note struck again reads the same number. The pitch is now measured on one fixed partial per register over the whole ring, so it no longer jumps by a few cents between strikes (real piano recordings: strikes more than 2 cents apart went from 5.4 % to 0.5 %).',
+      "Tune: the targets stay put. Until you lock the curve, the target for each key is a snapshot taken at the start of the visit, so it doesn't shift every time you strike. Lock or Unlock updates it.",
+      "Tune: once a reading has settled, nothing moves it: not the live needle, not ignored sounds. The full-ring reading only replaces the first look when they clearly disagree."] },
     { v: '6.5', id: '', at: '2026-12-18T17:55:14Z', items: [
       'Sweep: bigger dots on the inharmonicity chart.',
       'Sweep: a dot per key on the tuning curve. On the curve is in tune; the distance off it shows how far out, so the first pass gives the overall picture.',
