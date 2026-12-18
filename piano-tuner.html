@@ -3507,6 +3507,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     else if (r && r.note === exp && (r.pStrike || 0) >= 0.3) {
       try { const rl = E.analyzeStrike(x, sr, info, { a4: S.a4, stretch: S.stretch, lock: exp }); if (rl && rl.ok) { rl.pStrike = r.pStrike; rr = rl; n = exp; } } catch (e) { /* ignore */ }
     }
+    if (!n && !(r && (r.pStrike || 0) >= 0.3)) { // not a key strike (a ring's tail, a bump, room noise): say so, count nothing
+      if (SW.running) { SW.msg = { t: 'No clear strike there. Strike ' + nn(exp) + '.', k: '' }; renderSweep(); }
+      logDecision({ r, out: 'ignored', msg: 'Sweep: expected ' + nn(exp) + ', no clear strike (p ' + ((r && r.pStrike) || 0).toFixed(2) + ')' });
+      SW.ignored = (SW.ignored || 0) + 1; return;
+    }
     if (!SW.t0) { SW.t0 = Date.now(); SW.running = true; }
     SW.attempts++;
     SW.visit = curVisitId() + '|' + SW.pass;
