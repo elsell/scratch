@@ -277,6 +277,11 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .app.present .tech-only{display:none}
 
 /* sheets */
+.icon{position:relative}.ndot{position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--prov)}
+.nwl{list-style:none;margin:0;padding:0}.nw{border-top:1px solid var(--line);padding:8px 0}.nw:first-child{border-top:0}
+.nwh{display:flex;gap:10px;align-items:baseline;font-size:11px;color:var(--tx3)}.nwh b{color:var(--tx);font-size:12px}
+.nwnew{font:700 9px/1 var(--sans);letter-spacing:.09em;color:var(--prov);border:1px solid var(--prov);border-radius:2px;padding:2px 4px}
+.nw ul{margin:5px 0 0;padding-left:16px;font-size:13px;line-height:1.35}.nw li+li{margin-top:3px}
 dialog{border:1px solid var(--line);border-radius:var(--r);background:var(--s1);color:var(--tx);padding:0;max-width:min(520px,94vw);width:100%;max-height:88dvh}
 dialog::backdrop{background:rgba(0,0,0,.45)}
 .sh{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
@@ -306,6 +311,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <button role="tab" id="tb-client" data-tab="client" aria-selected="false">Client</button>
   </div>
   <button class="icon" id="btnDebug" aria-pressed="false" aria-label="Debug panels" title="Debug panels"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18l4-6 4 3 5-9 5 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+  <button class="icon" id="btnNews" aria-label="What's new" title="What's new" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 7h18v3H3zM12 7v13M12 7c-1.5-3-5-3.5-5-1.2C7 7 10 7 12 7zM12 7c1.5-3 5-3.5 5-1.2C17 7 14 7 12 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><i id="newsDot" class="ndot" hidden></i></button>
   <button class="icon" id="btnSettings" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
 </header>
 
@@ -497,6 +503,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   </div>
 </dialog>
 
+<dialog id="newsSheet" aria-label="What's new">
+  <div class="sh"><h2>What's new</h2><button class="btn sm" id="newsX">Close</button></div>
+  <div class="sbody"><ul id="newsList" class="nwl"></ul></div>
+</dialog>
 <dialog id="settingsSheet" aria-label="Settings">
   <div class="sh"><h2>Settings</h2><button class="btn sm" id="settingsX">Close</button></div>
   <div class="sbody">
@@ -3932,6 +3942,52 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (items.length) playSeq(items, true);
   }
   function present(on) { $('app').classList.toggle('present', !!on); if (on) showTab('client'); else requestAnimationFrame(() => safe(renderTab, 'tab')); }
+  /* ---------------- What's new: builds newest first ---------------- */
+  const NEWS = [
+    { v: '6.4', id: '', at: '2026-12-18T17:42:22Z', items: [
+      "What's new list (this panel). The gift icon shows a dot when there is a build you haven't opened."] },
+    { v: '6.3', id: 'c92120f', at: '2026-12-18T17:33:56Z', items: [
+      "Sampling pass: a ring's tail or a bump no longer counts as a strike on the next key (88-key test pass: 1.33 to 1.02 strikes a key)."] },
+    { v: '6.2', id: '5fa79c6', at: '2026-12-18T17:19:42Z', items: [
+      'Every screen fits one screen with no scrolling, on phone and tablet, portrait and landscape, light and dark. New tool-style design.',
+      'Tune: Listening, Measuring (ring toward the first look), Settled and Strike again states, each with its reason.',
+      'Beat wave: a scrolling view of the beating partial with beats per second, on Tune, Check and Oct.',
+      'Sweep: before and after sampling passes. The before pass measures inharmonicity, stays on a key until the reading is good, and builds the B curve and tuning curve live, with Lock.',
+      'Check: rebuilt with interval tiles, expected and heard beat rates, a tolerance gauge and a chart of checks so far.',
+      'Oct: width in cents with uncertainty and the 2:1, 4:2, 6:3 beats. Opens by itself when you strike an octave together.',
+      'Client: before and after dots on this piano\'s own curve, and a keyboard to tap and hear each key before and after.'] },
+    { v: '6.1', id: '80325d4', at: '2026-12-18T16:46:54Z', items: [
+      'A reading settles at 1.0 s instead of 2.6 s, with the same accuracy in tests.',
+      'Unison verdict builds evidence over strikes: flips between clean and not clean went from 23.8% to 0.2% in tests.',
+      'Octave detection added.'] },
+    { v: '6.0', id: '1ffd076', at: '2026-12-18T16:41:51Z', items: [
+      'Room noise no longer cuts a ringing note short.'] },
+  ];
+  const NEWS_KEY = 'etd.newsSeen';
+  function newsSeen() { try { return localStorage.getItem(NEWS_KEY) || ''; } catch (e) { return ''; } }
+  function renderNewsDot() { const d = $('newsDot'); if (d) d.hidden = newsSeen() === NEWS[0].v; }
+  function renderNews() {
+    const box = $('newsList'); if (!box) return;
+    const seen = newsSeen();
+    let past = false;
+    box.innerHTML = NEWS.map(n => {
+      const fresh = !past && n.v !== seen; if (n.v === seen) past = true;
+      const when = new Date(n.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return `<li class="nw${fresh ? ' fresh' : ''}"><div class="nwh"><b class="mono">${n.v}</b><span class="mono">${when}</span>${n.id ? `<span class="mono">${n.id}</span>` : ''}${fresh ? '<span class="nwnew">NEW</span>' : ''}</div><ul>${n.items.map(t => `<li>${esc(t)}</li>`).join('')}</ul></li>`;
+    }).join('');
+  }
+  function esc(s) { return String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+  function initNews() {
+    const b = $('btnNews'), x = $('newsX');
+    if (b) b.addEventListener('click', () => {
+      renderNews();
+      const d = $('newsSheet'); try { if (!d.open) d.showModal(); } catch (e) { d.setAttribute('open', ''); }
+      try { localStorage.setItem(NEWS_KEY, NEWS[0].v); } catch (e) {}
+      renderNewsDot();
+    });
+    if (x) x.addEventListener('click', () => closeSheet('newsSheet'));
+    renderNewsDot();
+  }
   /* ================= Beat wave ================= */
   // The last 3 s of the band-passed partial as a filled min/max envelope, 10 ms per column, scrolling in real time.
   // A raw ring of 3.5 s is kept, so when the partial changes (a new note was read) the whole window is re-filtered at once
@@ -4161,6 +4217,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
     // settings
     on('btnSettings', 'click', () => openSheet('settingsSheet'));
+    initNews();
     on('settingsX', 'click', () => closeSheet('settingsSheet'));
     on('pianoRename', 'click', async () => {
       const p = piano(), name = $('pianoName').value.trim();
