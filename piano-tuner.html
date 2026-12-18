@@ -170,6 +170,7 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .kbsvg .sample.w{fill:color-mix(in srgb,var(--tx3) 35%,var(--s1))}.kbsvg .sample.b{fill:var(--tx3)}
 .kbsvg .miss.w{fill:var(--s2)}.kbsvg .miss.b{fill:var(--s2)}
 .kbsvg .sel{stroke:var(--tx);stroke-width:1.6}
+.kbsvg .chk.w,.kbsvg .chk.b{fill:var(--prov);stroke:var(--tx);stroke-width:1.4}
 .kbsvg .cur{stroke:var(--prov);stroke-width:2.2}
 .kbsvg .has{opacity:1}
 .kbsvg circle{fill:var(--tx)}
@@ -245,7 +246,7 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .ohead .dy{font:700 clamp(26px,10cqw,56px)/.95 var(--sans)}
 .ohead .w{justify-self:end;text-align:right}
 .ohead .w .big{font:700 clamp(28px,11cqw,64px)/.9 var(--mono);letter-spacing:-.03em}
-#octScale{width:100%;height:56px;display:block;border-top:1px solid var(--line)}
+#octScale{width:100%;height:clamp(84px,13vh,120px);display:block;border-top:1px solid var(--line)}
 .opairs{grid-area:opairs}
 .otab{display:grid;grid-template-columns:auto minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) auto;font:12px/1.3 var(--mono)}
 .olog .list{overflow:auto}.olog .row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:10px;padding:4px 8px;font:11px/1.3 var(--mono);border-bottom:1px solid var(--line)}.olog .row.empty{display:block;color:var(--tx3)}
@@ -406,7 +407,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 <section class="view" id="v-check" aria-label="Check intervals">
   <div class="pn cnote">
     <div class="stp"><span class="lbl">Upper</span><button class="btn sm" id="chkPrev" aria-label="Previous note">◀</button><span class="nm" id="chkName">A4</span><button class="btn sm" id="chkNext" aria-label="Next note">▶</button><select id="checkNote" aria-label="Note"></select><span class="sp" style="flex:1"></span><span class="v mono" id="chkMeta" style="color:var(--tx3);font-size:11px"></span></div>
-    <svg class="kbsvg" id="chkKb" style="height:28px" aria-hidden="true"></svg>
+    <svg class="kbsvg" id="chkKb" style="height:38px" aria-hidden="true"></svg>
   </div>
   <div class="ctiles" id="checkTiles"></div>
   <div class="pn cres">
@@ -436,7 +437,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       <div class="dy" id="octName">–</div>
       <div class="w"><div class="big" id="octWidth">—</div><div class="sig mono" id="octSig" style="font-size:12px;color:var(--tx2)">cents wide vs pure 2:1</div></div>
     </div>
-    <svg id="octScale" viewBox="0 0 360 56" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <svg id="octScale" viewBox="0 0 360 96" aria-hidden="true"></svg>
   </div>
   <div class="pn opairs"><div class="ph"><span class="lbl">Coincident partials</span><span class="sp"></span><span class="v" id="octVerdict"></span></div>
     <div class="otab" id="octPairs"></div></div>
@@ -3188,6 +3189,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   const sgY = (f, h) => h - (h * Math.log(f / SG_LO)) / Math.log(SG_HI / SG_LO);
   const sgF = (y, h) => SG_LO * Math.pow(SG_HI / SG_LO, (h - y) / h);
 
+  // Held display scale: jumps up at once to a new peak, then falls back only slowly (half-life 8 s),
+  // so a decaying note shrinks on screen as it really does instead of being blown back up to full height.
+  const HOLD = {};
+  function heldScale(key, pk, floor) {
+    const now = performance.now(), h = HOLD[key];
+    let v = h ? h.v * Math.pow(0.5, (now - h.t) / 8000) : 0;
+    if (pk > v) v = pk;
+    HOLD[key] = { v, t: now };
+    return Math.max(v, floor || 0);
+  }
   function drawWave(id, buf, col, labId, labTxt) {
     const c = $(id), g = fitCanvas(c);
     if (!g) return;
@@ -3197,7 +3208,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
     let pk = 0;
     for (let i = 0; i < buf.length; i++) { const a = Math.abs(buf[i]); if (a > pk) pk = a; }
-    const sc = pk > 1e-4 ? 0.45 * h / Math.max(pk, 0.02) : 0;
+    const sc = pk > 1e-4 ? 0.45 * h / heldScale(id, pk, 0.02) : 0;
     g.fillStyle = col;
     const step = buf.length / w;
     for (let x = 0; x < w; x++) {
@@ -3318,6 +3329,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const pos = RT.fluxPos;
     let mx = 1;
     for (let i = 0; i < N; i++) mx = Math.max(mx, RT.flux[i], RT.thr[i]);
+    mx = heldScale('flux', mx, 40);
     const yv = v => h - 3 - (h - 8) * Math.log1p(v) / Math.log1p(mx);
     const xi = j => (j / (N - 1)) * w;
     g.lineWidth = 1.2 * d; g.strokeStyle = C.muted; g.setLineDash([4 * d, 3 * d]); g.beginPath();
@@ -3459,6 +3471,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
      recordings on 5 real pianos; 1.0 s is off by up to 1.7 c). Expected key +-2 accepted, skipped keys marked missing. */
   const SWEEP_POST = 1.7, SW_GOOD = 0.15, SW_MAX = 3, SW_TOP = 76; // above key 76 few partials: one strike, sample only if B can't be read
   const SW = { pass: 'before', cur: 1, keys: new Map(), t0: 0, tEnd: 0, attempts: 0, running: false, fits: [], msg: null, last: null, stab: null };
+  // a reading's first partial in cents vs equal temperament (the same space as the tuning curve)
+  function swAbs(n, r) { if (!r || !(r.target > 0) || !isFinite(r.cents)) return null; return 1200 * Math.log2(r.target / (S.a4 * Math.pow(2, (n - 49) / 12))) + r.cents; }
   function swKey(n) { if (!SW.keys.has(n)) SW.keys.set(n, { status: 'pending', strikes: [], tries: 0 }); return SW.keys.get(n); }
   function sweepReset(pass) {
     SW.pass = pass || SW.pass; SW.since = Date.now(); SW.visit = curVisitId() + '|' + SW.pass; SW.cur = 1; SW.keys = new Map(); SW.t0 = 0; SW.tEnd = 0; SW.attempts = 0; SW.running = false; SW.fits = []; SW.last = null;
@@ -3473,7 +3487,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const v = curVisitId();
     const list = RT.strikes.filter(s => s.visitId === v && s.r && s.r.pass === SW.pass && s.t > (SW.since || 0)).sort((a, b) => a.t - b.t);
     if (!list.length) return;
-    for (const s of list) { const K = swKey(s.note); K.strikes.push({ lnB: s.r.B > 0 ? Math.log(s.r.B) : null, lnSig: s.r.lnSig || 3, nParts: s.r.nParts || 0, p: s.r.pStrike || 0, depth: s.r.depth || 0, id: s.id }); K.tries++; }
+    for (const s of list) { const K = swKey(s.note); K.strikes.push({ lnB: s.r.B > 0 ? Math.log(s.r.B) : null, lnSig: s.r.lnSig || 3, nParts: s.r.nParts || 0, p: s.r.pStrike || 0, depth: s.r.depth || 0, id: s.id, abs: swAbs(s.note, s.r), sigma: s.r.centsSigma }); K.tries++; }
     for (const [n, K] of SW.keys) { swJudge(n, K, true); SW.attempts += K.tries; }
     SW.t0 = list[0].t; SW.tEnd = list[list.length - 1].t;
     SW.cur = sweepNext(1) || 88;
@@ -3537,7 +3551,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (inh) RT.lastInh = inh;
     rr.pass = SW.pass;
     const id = uid(), K = swKey(n);
-    K.strikes.push({ lnB: rr.B > 0 && rr.nParts >= 3 ? Math.log(rr.B) : null, lnSig: rr.lnSig || 3, nParts: rr.nParts || 0, p: rr.pStrike || 0, depth: rr.depth || 0, id, cents: rr.cents, sigma: rr.centsSigma });
+    K.strikes.push({ lnB: rr.B > 0 && rr.nParts >= 3 ? Math.log(rr.B) : null, lnSig: rr.lnSig || 3, nParts: rr.nParts || 0, p: rr.pStrike || 0, depth: rr.depth || 0, id, cents: rr.cents, sigma: rr.centsSigma, abs: swAbs(n, rr) });
     if (n !== exp) K.tries++;
     SW.last = { n, r: rr, inh };
     RT.disp = { note: n, cents: rr.cents, final: true, live: false, conf: rr.conf, r: rr, prov: false };
@@ -3659,13 +3673,15 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       for (const m of meas) {
         const x = P.X(m.n), y = P.Y(Math.log(m.B)), e0 = P.Y(Math.log(m.B) + m.lnSig), e1 = P.Y(Math.log(m.B) - m.lnSig);
         const K = SW.keys.get(m.n), col = K && K.status === 'weak' ? P.C.near : P.C.good;
-        P.g.strokeStyle = col; P.g.lineWidth = P.d; P.g.beginPath(); P.g.moveTo(x, e0); P.g.lineTo(x, e1); P.g.stroke();
-        P.g.fillStyle = col; P.g.fillRect(x - 1.5 * P.d, y - 1.5 * P.d, 3 * P.d, 3 * P.d);
+        P.g.strokeStyle = col; P.g.lineWidth = 1.5 * P.d; P.g.beginPath(); P.g.moveTo(x, e0); P.g.lineTo(x, e1); P.g.stroke();
+        P.g.fillStyle = col; P.g.beginPath(); P.g.arc(x, y, 3.6 * P.d, 0, 7); P.g.fill();
       }
     }
     // tuning curve (first partial vs ET, cents), ghost lines of earlier fits
     let clo = -10, chi = 10;
     if (fc) for (let n = 1; n <= 88; n++) { clo = Math.min(clo, fc.p1[n] - 2); chi = Math.max(chi, fc.p1[n] + 2); }
+    for (const [, K] of SW.keys) for (const q of K.strikes) if (q.abs != null) { clo = Math.min(clo, Math.max(-60, q.abs - 2)); chi = Math.max(chi, Math.min(60, q.abs + 2)); }
+    clo = Math.max(-50, clo); chi = Math.min(60, chi); // an early fit can run far off in the treble; keep the scale readable for the dots
     clo = Math.floor(clo / 10) * 10; chi = Math.ceil(chi / 10) * 10;
     const yt = []; for (let v = clo; v <= chi; v += chi - clo > 40 ? 20 : 10) yt.push(v);
     const Q = plot('swC', { x0: 0.5, x1: 88.5, y0: clo, y1: chi, yt, xt: KEY_TICKS, xf: keyLbl, yf: v => (v > 0 ? '+' : '') + v });
@@ -3676,6 +3692,19 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (fc) line(Q, Array.from({ length: 88 }, (_, i) => [i + 1, fc.p1[i + 1]]), Q.C.text, 1.75);
       const lk = piano() && piano().curveLock;
       if (lk && RT.curve) line(Q, Array.from({ length: 88 }, (_, i) => [i + 1, RT.curve.p1[i + 1]]), Q.C.prov, 1.5, [6, 3]);
+      // each key's latest reading in this pass: on the curve = in tune, distance off the curve = how far out
+      const RC = lk && RT.curve ? RT.curve : fc || null, ref = RC ? RC.p1 : null;
+      const p1of = (n, v) => (RC && RC.cents ? v + RC.p1[n] - RC.cents[n] : v); // readings are F0 cents; the curve is drawn as first partial
+      for (const [n, K] of SW.keys) {
+        let q = null; for (let i = K.strikes.length - 1; i >= 0; i--) if (K.strikes[i].abs != null) { q = K.strikes[i]; break; }
+        if (!q) continue;
+        const qa = p1of(n, q.abs), off = ref ? qa - ref[n] : 0, a = Math.abs(off);
+        const col = !ref ? Q.C.muted : a <= 1.5 ? Q.C.good : a <= 5 ? Q.C.near : Q.C.off;
+        const yv = Math.max(clo, Math.min(chi, qa)), x = Q.X(n), y = Q.Y(yv);
+        if (q.sigma) { const e = Math.abs(Q.Y(0) - Q.Y(q.sigma)); Q.g.strokeStyle = col; Q.g.lineWidth = Q.d; Q.g.beginPath(); Q.g.moveTo(x, y - e); Q.g.lineTo(x, y + e); Q.g.stroke(); }
+        if (ref && a > 1.5) { Q.g.strokeStyle = col; Q.g.globalAlpha = 0.5; Q.g.lineWidth = Q.d; Q.g.beginPath(); Q.g.moveTo(x, Q.Y(Math.max(clo, Math.min(chi, ref[n])))); Q.g.lineTo(x, y); Q.g.stroke(); Q.g.globalAlpha = 1; }
+        Q.g.fillStyle = col; Q.g.beginPath(); Q.g.arc(x, y, 3.6 * Q.d, 0, 7); Q.g.fill();
+      }
     }
   }
   function sweepPass(pass) { if (pass === SW.pass) return; SW.pass = pass; SW.since = 0; SW.visit = ''; SW.msg = null; sweepRestore(); if (!SW.msg) SW.msg = { t: pass === 'before' ? 'Before pass: strike each key from A0 up. It stays on a key until its inharmonicity reading is good.' : 'After pass: strike each key once from A0 up. This is the sample of the tuned piano.', k: '' }; syncDemoNote(); renderSweep(); }
@@ -3701,7 +3730,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const sug = currentSug();
     setT('chkMeta', sug ? 'timed at ' + Math.round(sug.fc) + ' Hz · ' + S.stretch : '');
     if (!RT.kbChk) RT.kbChk = buildKbSvg($('chkKb'), n => { S.checkNote = n; S.checkId = ''; RT.checkRes = null; renderCheck(); });
-    paintKb(RT.kbChk, n => (n === S.checkNote ? 'cur' : sug && n === sug.lower ? 'sel' : ''));
+    paintKb(RT.kbChk, n => (n === S.checkNote || (sug && n === sug.lower) ? 'chk' : ''));
     const box = $('checkTiles'); box.textContent = '';
     const last = new Map(); for (const L of RT.checkLog || []) if (L.upper === S.checkNote) last.set(L.id, L);
     for (const s of list) {
@@ -3810,18 +3839,26 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   function drawOctScale(o) {
     const g = $('octScale'); g.textContent = '';
+    // drawn at the element's real pixel size (no stretching), so text and marks keep their shape
+    const W = Math.max(200, Math.round(g.clientWidth || 360)), H = Math.max(70, Math.round(g.clientHeight || 96));
+    g.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     const marks = [{ v: 0, t: '2:1' }];
     for (const k of ['4:2', '6:3']) if (o.expect[k] != null) marks.push({ v: o.expect[k], t: k });
     if (o.expect.curve != null) marks.push({ v: o.expect.curve, t: 'curve', c: 'var(--prov)' });
     const vals = marks.map(m => m.v).concat([o.widthCents - o.widthSigmaShown, o.widthCents + o.widthSigmaShown]);
-    const lo = Math.floor(Math.min(-1, ...vals) - 0.5), hi = Math.ceil(Math.max(3, ...vals) + 0.5), X = v => 10 + ((v - lo) / (hi - lo)) * 340;
-    g.append(sv('line', { x1: 10, y1: 30, x2: 350, y2: 30, style: 'stroke:var(--line)' }));
-    for (let v = lo; v <= hi; v++) { g.append(sv('line', { x1: X(v), y1: 30, x2: X(v), y2: 34, style: 'stroke:var(--tx3)' })); const t = sv('text', { x: X(v), y: 44, 'text-anchor': 'middle', style: 'fill:var(--tx3);font:9px var(--mono)' }); t.textContent = (v > 0 ? '+' : '') + v; g.append(t); }
-    for (const m of marks) { g.append(sv('line', { x1: X(m.v), y1: 18, x2: X(m.v), y2: 34, style: 'stroke:' + (m.c || 'var(--tx2)') + ';stroke-dasharray:2 2' })); const t = sv('text', { x: X(m.v), y: 14, 'text-anchor': 'middle', style: 'fill:' + (m.c || 'var(--tx2)') + ';font:9px var(--mono)' }); t.textContent = m.t; g.append(t); }
-    const col = o.conf < 0.9 ? 'var(--prov)' : 'var(--tx)';
-    g.append(sv('rect', { x: X(o.widthCents - o.widthSigmaShown), y: 26, width: Math.max(1, X(o.widthCents + o.widthSigmaShown) - X(o.widthCents - o.widthSigmaShown)), height: 8, style: 'fill:' + col + ';opacity:.25' }));
-    g.append(sv('rect', { x: X(o.widthCents) - 1.5, y: 20, width: 3, height: 20, style: 'fill:' + col }));
-    const t = sv('text', { x: 350, y: 54, 'text-anchor': 'end', style: 'fill:var(--tx3);font:9px var(--mono)' }); t.textContent = 'cents vs pure 2:1 · dashed: where each pair is beatless'; g.append(t);
+    const lo = Math.floor(Math.min(-1, ...vals) - 0.5), hi = Math.ceil(Math.max(3, ...vals) + 0.5), X = v => 14 + ((v - lo) / (hi - lo)) * (W - 28);
+    const top = 16, ax = H - 30;
+    g.append(sv('line', { x1: 14, y1: ax, x2: W - 14, y2: ax, style: 'stroke:var(--line)' }));
+    const step = hi - lo > 16 ? 2 : 1;
+    for (let v = lo; v <= hi; v += step) { g.append(sv('line', { x1: X(v), y1: ax, x2: X(v), y2: ax + 5, style: 'stroke:var(--tx3)' })); const t = sv('text', { x: X(v), y: ax + 16, 'text-anchor': 'middle', style: 'fill:var(--tx3);font:10px var(--mono)' }); t.textContent = (v > 0 ? '+' : '') + v; g.append(t); }
+    // labels of close marks are staggered onto two rows so they don't overlap
+    const ord = marks.slice().sort((a, b) => a.v - b.v); let lastX = -1e9, row = 0;
+    for (const m of ord) { const x = X(m.v); row = x - lastX < 34 ? 1 - row : 0; lastX = x; m.row = row; }
+    for (const m of marks) { const ty = top - 4 + m.row * 12; g.append(sv('line', { x1: X(m.v), y1: ty + 3, x2: X(m.v), y2: ax, style: 'stroke:' + (m.c || 'var(--tx2)') + ';stroke-dasharray:3 3' })); const t = sv('text', { x: X(m.v), y: ty, 'text-anchor': 'middle', style: 'fill:' + (m.c || 'var(--tx2)') + ';font:10px var(--mono)' }); t.textContent = m.t; g.append(t); }
+    const col = o.conf < 0.9 ? 'var(--prov)' : 'var(--tx)', bh = Math.max(10, (ax - top) * 0.35), by = ax - bh - 4;
+    g.append(sv('rect', { x: X(o.widthCents - o.widthSigmaShown), y: by, width: Math.max(1, X(o.widthCents + o.widthSigmaShown) - X(o.widthCents - o.widthSigmaShown)), height: bh, style: 'fill:' + col + ';opacity:.25' }));
+    g.append(sv('rect', { x: X(o.widthCents) - 1.5, y: by - 6, width: 3, height: bh + 12, style: 'fill:' + col }));
+    const t = sv('text', { x: W - 14, y: H - 3, 'text-anchor': 'end', style: 'fill:var(--tx3);font:10px var(--mono)' }); t.textContent = W > 520 ? 'cents vs pure 2:1 · dashed: where each pair is beatless · bar: ±σ' : 'cents vs 2:1 · dashed: pair beatless · bar ±σ'; g.append(t);
   }
   function renderOctList() {
     const ul = $('octList'); if (!ul) return;
@@ -3944,6 +3981,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function present(on) { $('app').classList.toggle('present', !!on); if (on) showTab('client'); else requestAnimationFrame(() => safe(renderTab, 'tab')); }
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '6.5', id: '', at: '2026-12-18T17:55:14Z', items: [
+      'Sweep: bigger dots on the inharmonicity chart.',
+      'Sweep: a dot per key on the tuning curve. On the curve is in tune; the distance off it shows how far out, so the first pass gives the overall picture.',
+      'Tune: the beat wave and debug graphs keep their scale instead of zooming in as the note decays, so a dying note shrinks as it really does.',
+      'Check: the two notes to check are filled solid with an outline, so black keys stand out.',
+      'Oct: the cents-versus-pure scale is taller and drawn at its real size, so it no longer looks squashed.'] },
     { v: '6.4', id: '', at: '2026-12-18T17:42:22Z', items: [
       "What's new list (this panel). The gift icon shows a dot when there is a build you haven't opened."] },
     { v: '6.3', id: 'c92120f', at: '2026-12-18T17:33:56Z', items: [
@@ -4041,7 +4084,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (!WV.mn) return;
     let pk = 0;
     for (let i = 0; i < N; i++) pk = Math.max(pk, -WV.mn[i], WV.mx[i]);
-    const sc = pk > 1e-5 ? amp / pk : 0;
+    const sc = pk > 1e-5 ? amp / heldScale(id + ':' + Math.round(WV.f), pk, 1e-3) : 0;
     const cw = w / N;
     g.fillStyle = C.beat; g.globalAlpha = 0.7;
     const env = new Float32Array(N);
