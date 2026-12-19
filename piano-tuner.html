@@ -504,6 +504,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   <div class="sbody">
     <button class="btn pri" id="continueBtn">Continue <span id="continueSub"></span></button>
     <div class="fl"><span class="lbl">New piano</span><div class="rowx"><input type="text" id="newPianoName" placeholder="Client, room, model"><button class="btn" id="pianoAdd">Add</button></div></div>
+    <div class="fl"><span class="lbl">Its lowest plain (unwound) string</span><select id="newPlainLow"></select><p class="note-s">Where the bass strings change from copper-wound to plain wire. The inharmonicity fit steps there. If you're not sure yet, pick "find it" and set it later in Settings.</p></div>
     <div class="fl"><span class="lbl">Pianos</span><div class="plist" id="pianoList"></div></div>
     <div class="fl"><span class="lbl">Visit</span><p class="note-s" id="visitInfo"></p>
       <div class="rowx"><button class="btn sm" id="newVisit">New visit</button></div>
@@ -2003,7 +2004,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     minWin: 0.12,    // s, shortest live window
     winLong: 0.45,   // s, live window while the strings beat (the short window follows the beats)
     beatWob: 0.4,    // cents of wobble in the short window that marks beating
-    beatHold: 0.6,   // s to stay on the long window after beating last showed
+    beatHold: 0.6,
+    dampDb: 9,       // dB the partial may fall within dampWin before it counts as the key being let go (0 = off)
+    dampWin: 0.15,   // s
+    dampBack: 4,     // dB: back within this of the level before the dip, the hold ends (a beat null)   // s to stay on the long window after beating last showed
     freeze: 0.1,     // s after any onset with no live update
     merge: 0.4,      // s: a weak onset this soon after a read strike is part of it
     tau: 0.08,       // s, live smoothing (only when kq is 0: the old exponential filter)
@@ -2083,6 +2087,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (!this.t) return;
       const strong = !(flux < (E.P.endFlux || 0));
       this.lastOn = at;
+      if (strong) { this.damp = null; this.lvs = []; } // a new strike: the key is down again
       // the detector reports an onset a little after it starts: live values read since then took in the new sound,
       // so the number goes back to what it was just before the onset
       const H = this.hist || [];
@@ -2209,6 +2214,28 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (!(this.peakLv > lv)) this.peakLv = lv;
       if (lv < this.peakLv - FP.liveDrop) { this.ringing = true; return; }
       this.ringing = true;
+      // key released (the damper): the partial falls much faster than a ringing string decays, and the readings
+      // taken while it falls are pulled off pitch. Go back to the last reading taken before the fall and hold it
+      // (6.10). A deep beat null also dips fast but comes back: then the hold ends.
+      if (FP.dampDb > 0) {
+        const ns = Math.min(x.length, Math.round(0.04 * sr)), lvS = lvl(E.windowed(x, x.length - ns, ns), sr, this.f);
+        const L = this.lvs || (this.lvs = []); L.push({ pos: now, lv: lvS });
+        while (L.length && L[0].pos < now - Math.round(0.35 * sr)) L.shift();
+        let ref = null; for (const e of L) if (e.pos <= now - Math.round(0.03 * sr) && e.pos >= now - Math.round(FP.dampWin * sr) && (!ref || e.lv > ref.lv)) ref = e;
+        if (this.damp) {
+          if (lvS > this.damp.lv - FP.dampBack) { this.damp = null; } // it came back: a beat null, not the damper
+          else { this.ringing = true; return; }
+        } else if (ref && ref.lv - lvS > FP.dampDb) {
+          this.damp = { lv: ref.lv, at: ref.pos };
+          const H = this.hist || [];
+          let k = H.length - 1; while (k >= 0 && H[k].pos > ref.pos) k--;
+          if (k >= 0 && this.val != null && H[k].val !== this.val) {
+            this.val = H[k].val; H.length = k + 1;
+            if (this.cb) this.cb({ kind: 'live', note: t.note, k: t.k, cents: this.val, restore: true, why: 'release', pos: now });
+          }
+          this.ringing = true; return;
+        }
+      }
       let pw = pwStat(x, sr, this.f, t.T0);
       if (!pw || Math.abs(cents(pw.f, this.f)) > 30) return;
       // strings beating (a unison not yet clean): the short window follows the beats' slow pitch swings, so read
@@ -2822,7 +2849,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       const up = { depth: rf.depth, rate: rf.rate, frac: rf.frac, beatDur: rf.beatDur, clean: rf.clean };
       // the early look's cents stand unless the full ring disagrees by more than 2 sigma
       const e0 = RT.disp.r, sg = Math.hypot(e0.centsSigma || 0.3, rf.centsSigma || 0.3);
-      if (isFinite(rf.cents) && Math.abs(rf.cents - e0.cents) > 2 * sg) {
+      // ...but never while the number is following this key live: the live track already shows the ringing pitch, and the
+      // full-ring reading (which often ends at the key's release) would jump it (6.10)
+      const followed = RT.follow && RT.follow.note === ent.note;
+      if (!followed && isFinite(rf.cents) && Math.abs(rf.cents - e0.cents) > 2 * sg) {
         Object.assign(up, { cents: rf.cents, centsSigma: rf.centsSigma, freq: rf.freq });
         RT.disp.cents = rf.cents; RT.needle = rf.cents;
         if (RT.lastAccepted && RT.lastAccepted.id === ent.id) RT.lastAccepted.cents = rf.cents;
@@ -3549,7 +3579,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     try { if (!d.open) d.showModal(); } catch (e) { d.setAttribute('open', ''); }
   }
   function closeSheet(id) { const d = $(id); if (d && d.open) { try { d.close(); } catch (e) { d.removeAttribute('open'); } } }
+  function fillPlainLow(sel) {
+    if (!sel || sel.options.length) return;
+    sel.append(new Option('Not sure: find it from the measurements', '0'));
+    for (let n = 10; n <= 52; n++) sel.append(new Option(nn(n), String(n)));
+  }
   function renderPianoSheet() {
+    fillPlainLow($('newPlainLow'));
     const p = piano(), v = curVisit();
     setT('continueBtn', p ? 'Continue: ' + p.name : 'Continue');
     const ul = $('pianoList'); ul.textContent = '';
@@ -3568,7 +3604,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     setT('storageInfo', RT.storage === 'idb' ? 'Pianos, strikes and clips are saved in this browser on this device.' : "This browser won't let the page save data, so everything is kept only until the page closes.");
     setT('curveInfo', curveSummary());
     const pls = $('plainLow');
-    if (pls) { if (!pls.options.length) { pls.append(new Option('Find it from the measurements', '0')); for (let n = 10; n <= 52; n++) pls.append(new Option(nn(n), String(n))); } pls.value = String((p && p.plainLow) || 0); }
+    if (pls) { fillPlainLow(pls); pls.value = String((p && p.plainLow) || 0); }
     setT('calibInfo', 'Sample rate ' + (RT.ctx ? RT.ctx.sampleRate + ' Hz' : 'not started') + ' · A4 ' + S.a4 + ' Hz · mic processing (echo cancel, noise suppression, auto gain) requested off · ' +
       'cents ± is the repeatability of the reading on this strike (partial read on each half of the window), not absolute accuracy; validated on synthetic strikes only (Round 6). Methods and test sets: tests/README.md.');
   }
@@ -4524,6 +4560,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '6.10', id: '', at: '2026-12-19T11:39:43Z', items: [
+      'Tune: letting go of the key no longer moves the number. When the damper stops the strings, the app goes back to the last reading taken before the sound started to fall and holds it (test notes: the shown value moves 0.00 c at the median after release, at most 1 c; 6.9 moved up to 1.9 c).',
+      'Tune: while a key is being followed, the reading of the whole ring, which often finishes just as you let go, no longer replaces the number on screen. It is still saved with the strike.',
+      'New piano: the setup now asks for the lowest plain (unwound) string, with "not sure" if you want the app to find it.'] },
     { v: '6.9', id: '', at: '2026-12-19T00:15:41Z', items: [
       'Tune, follow mode: the live number now trails the string by about 0.2 s instead of 0.4 s, and a small nudge of the pin shows in about 0.28 s instead of 0.38 s (synthetic single strings). It updates about every 20 to 30 ms, and the needle follows almost at once.',
       'Tune: the live number is smoothed by a tracker that follows a steady pin turn without falling behind, and holds a held pitch to within about 0.02 cents on a single string. On a unison with the strings apart it swings more with the beats, so mute to one string for fine work.',
@@ -4802,13 +4842,15 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       const name = $('newPianoName').value.trim();
       if (!name) { $('newPianoName').focus(); return; }
       const p = newPiano(name.slice(0, 80));
+      const pl = +(($('newPlainLow') || {}).value || 0); if (pl > 0) p.plainLow = pl;
       RT.pianos.push(p);
       await DB.putPiano(p);
-      $('newPianoName').value = '';
+      $('newPianoName').value = ''; if ($('newPlainLow')) $('newPlainLow').value = '0';
       closeSheet('pianoSheet');
       await switchPiano(p.id);
       showTab('sweep');
-      setStatus('Started ' + p.name + '. Run the before pass first: it measures inharmonicity for this piano.');
+      updateCurve();
+      setStatus('Started ' + p.name + (p.plainLow ? ' (lowest plain string ' + nn(p.plainLow) + ')' : '') + '. Run the before pass first: it measures inharmonicity for this piano.');
     });
     on('newPianoName', 'keydown', e => { if (e.key === 'Enter') $('pianoAdd').click(); });
     on('newVisit', 'click', () => { RT.newVisitAsk = true; renderPianoSheet(); $('newVisitYes').focus(); });
