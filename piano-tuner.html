@@ -522,6 +522,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="fl"><span class="lbl">Piano name</span><div class="rowx"><input type="text" id="pianoName"><button class="btn sm" id="pianoRename">Rename</button></div></div>
     <div class="fl"><span class="lbl">Reference A4 (Hz)</span><input type="number" id="a4" min="400" max="480" step="0.1"></div>
     <div class="fl"><span class="lbl">Targets</span><select id="stretch"><option value="measured">This piano's measured curve</option><option value="none">Equal temperament, no stretch</option><option value="light">Light stretch table</option><option value="medium">Medium stretch table</option></select></div>
+    <div class="fl"><span class="lbl">Lowest plain (unwound) string</span><select id="plainLow"></select><p class="note-s">The inharmonicity fit steps at this key, because wound bass strings are much less stiff for their length than plain wire. Leave on "find it" to let the fit look for the step.</p></div>
     <div class="fl"><span class="lbl">Theme</span><select id="theme"><option value="auto">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
     <div class="fl"><span class="lbl">Test bar</span><select id="testBarOpt"><option value="1">Show test piano bar</option><option value="0">Hide</option></select></div>
     <div class="fl"><span class="lbl">Calibration and method</span><p class="note-s" id="calibInfo"></p></div>
@@ -1537,7 +1538,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (nTreb >= 5) keys.push('sT');
     let best = nelder(Object.assign({}, M0), keys);
     // wound/plain break: try a step at each key in A1..E3 when there are notes on both sides
-    if (nBass >= 2 && !(opt && opt.noBreak)) {
+    if (opt && opt.mb >= 2 && opt.mb <= 52) {
+      // the tuner gave the lowest plain (unwound) string: the step sits exactly there, and is always fitted
+      // (its size d stays near 0 under the prior if the data don't show one)
+      const mb = Math.round(opt.mb);
+      best = nelder(Object.assign({}, best.M, { mb, d: 0 }), keys.concat(['d']));
+    } else if (nBass >= 2 && !(opt && opt.noBreak)) {
       for (let mb = 14; mb <= 32; mb++) {
         const below = pts.filter(p => p.n < mb).length, above = pts.filter(p => p.n >= mb && p.n <= 40).length;
         if (below < 1 || above < 1) continue;
@@ -1973,10 +1979,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
    Once a key has been logged it is "followed". For that key only:
      1. Fast read. A new onset whose spectrum holds the followed key's partials (the measured partial clearly up and
         rising, a second partial of the key rising too, and no lower note whose harmonic lands on it) is read at about
-        0.35 s from the onset: power-weighted phase slope (E.pwFreq) on the measured partial over onset + 0.1 s to now.
+        0.25 s from the onset (0.35 s before 6.9): power-weighted phase slope (E.pwFreq) on the measured partial over onset + 0.1 s to now.
      2. Refine at 1.0 s: the same estimator over onset + 0.1 s to 1.0 s (or the next strong onset).
-     3. Live track while the note rings: the same estimator on a sliding 0.45 s window, every audio block (about 43 ms),
-        gated by the partial's SNR, frozen for 0.1 s after any onset, with a short exponential smoothing (tau 0.08 s).
+     3. Live track while the note rings: the same estimator on a sliding 0.2 s window (0.45 s before 6.9), every audio
+        block (about 21 ms in the app), gated by the partial's SNR, frozen for 0.1 s after any onset, through a
+        constant-rate Kalman tracker whose measurement sd comes from each window's halves and wobble (6.9; before it
+        was an exponential smoothing with tau 0.08 s that froze at beat nulls).
         A sound that is not the followed key never moves it: after an onset that fails the gate, the window starts
         after that sound if it put energy near the partial, and a jump larger than max(1.5 c, 4 sigma) must be seen on
         two updates in a row before it is taken (a pin turn is smooth; a knock is not).
@@ -1989,13 +1997,23 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   const cents = (a, b) => 1200 * Math.log2(a / b);
   const FP = {
     pAt: 0.1,        // s after the onset before reading (hammer transient)
-    minData: 0.25,   // s of data for the fast read (more for the low bass: 1.6 analysis frames)
+    minData: 0.15,   // s of data for the fast read (6.9: 0.25 before) (more for the low bass: 1.6 analysis frames)
     refine: 1.0,     // s after the onset for the refined reading
-    win: 0.45,       // s, live window
-    minWin: 0.25,    // s, shortest live window
+    win: 0.2,        // s, live window (6.9: 0.45 before; never shorter than 1.7 analysis frames)
+    minWin: 0.12,    // s, shortest live window
+    winLong: 0.45,   // s, live window while the strings beat (the short window follows the beats)
+    beatWob: 0.4,    // cents of wobble in the short window that marks beating
+    beatHold: 0.6,   // s to stay on the long window after beating last showed
     freeze: 0.1,     // s after any onset with no live update
     merge: 0.4,      // s: a weak onset this soon after a read strike is part of it
-    tau: 0.08,       // s, live smoothing
+    tau: 0.08,       // s, live smoothing (only when kq is 0: the old exponential filter)
+    kq: 60,          // live tracker: process noise of the pitch's rate of change (cents^2/s^3); 0 = old exponential filter
+    kr: 0.08,        // live tracker: floor of the measurement sd (cents)
+    lead: 0,         // live tracker: shift the shown value forward by this share of the window's delay, along the tracked rate
+    kwob: 1.5,       // live tracker: a window's wobble (beating) counts this much toward its sd
+    maxSig: 1.5,     // live tracker: a window whose halves disagree by more than this (sd, cents) holds the number
+    maxRate: 15,     // live tracker: cents per second, the fastest the tracked rate may get (a pin turn is slower)
+    gate: 4,         // live tracker: a reading this many sd from the prediction needs a second one to agree (a knock)
     gateSnr: 15,     // dB: the measured partial above its local floor, for a strike of the followed key
     rise: 2,         // dB: the key's partials (summed) up on the 0.28 s before the onset
     compSnr: 10, compRise: 1.5,  // a second partial of the key present; odd partials rising when the measured one is even
@@ -2006,7 +2024,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     liveDrop: 24,    // dB below the loudest live level since the strike: the number holds from there
     roughWob: 3.0,  // cents: frame-to-frame frequency swinging this much about a line makes a reading rough: not shown (shown readings carry it in sigma)
     wobSig: 1.0,    // a fast reading's sigma grows by this times its wobble (beating unisons read less surely in 0.3 s)
-    jump: 1.5, jumpSig: 4, confirm: 2,
+    jump: 1.5, jumpSig: 4, confirm: 3,
     noiseRise: 1.5,  // dB at the partial in the 0.1 s after a non-matching onset: the window restarts after it
     noiseHold: 0.3,  // s after such an onset where the live window may start
   };
@@ -2121,7 +2139,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (this.cb) this.cb(Object.assign({ kind, note: t.note, k: t.k, cents: c, sigma, f, onset: o, pos: this.det.pos, wob: pw && pw.wob }, extra || {}));
       return c;
     }
-    lowData() { const L = Math.min(0.25, Math.max(0.045, 6 / this.t.T0)); return Math.max(FP.minData, 1.6 * L); }
+    // data for the fast read: 0.15 s in the mid and treble; in the bass about 16 periods of the fundamental (up to 0.25 s),
+    // because a short look at a low note lets a passing sound pass the gate (6.9 noise test)
+    lowData() { const L = Math.min(0.25, Math.max(0.045, 6 / this.t.T0)); return Math.max(FP.minData, Math.min(0.25, 16 / this.t.T0), 1.6 * L); }
     // call after each block pushed into the detector
     step() {
       const t = this.t; if (!t) return;
@@ -2179,8 +2199,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (this.ons.some(o => o.hold)) return;
       if (this.lastOn != null && now < this.lastOn + Math.round(FP.freeze * sr)) return;
       if (this.winStart < 0) return; // nothing read yet
-      const ws = Math.max(this.winStart, now - Math.round(FP.win * sr)), n = now - ws;
-      if (n < Math.round(Math.max(FP.minWin, this.lowData()) * sr)) return;
+      const Lf = Math.min(0.25, Math.max(0.045, 6 / t.T0)), ws = Math.max(this.winStart, now - Math.round(Math.max(FP.win, 1.7 * Lf) * sr)), n = now - ws;
+      if (n < Math.round(Math.max(FP.minWin, 1.6 * Lf) * sr)) return;
       const x = this.det.get(ws, now), seg = E.windowed(x, 0, x.length);
       const lv = lvl(seg, sr, this.f), snr = lv - this.floor(seg, this.f);
       if (!(snr >= FP.liveSnr)) { this.ringing = false; return; }
@@ -2189,15 +2209,53 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (!(this.peakLv > lv)) this.peakLv = lv;
       if (lv < this.peakLv - FP.liveDrop) { this.ringing = true; return; }
       this.ringing = true;
-      const pw = pwStat(x, sr, this.f, t.T0);
+      let pw = pwStat(x, sr, this.f, t.T0);
       if (!pw || Math.abs(cents(pw.f, this.f)) > 30) return;
+      // strings beating (a unison not yet clean): the short window follows the beats' slow pitch swings, so read
+      // over the long window instead, and stay on it for a while after the beating last showed (6.9)
+      if (FP.kq > 0 && FP.winLong > FP.win && (pw.wob > FP.beatWob || now < (this.beatUntil || 0))) {
+        if (pw.wob > FP.beatWob) this.beatUntil = now + Math.round(FP.beatHold * sr);
+        const wl = Math.max(this.winStart, now - Math.round(Math.max(FP.winLong, 1.7 * Lf) * sr));
+        if (wl < ws) { const xl = this.det.get(wl, now), pl = pwStat(xl, sr, this.f, t.T0); if (pl && Math.abs(cents(pl.f, this.f)) <= 30) pw = pl; }
+      }
       const c = t.c0 + cents(pw.f, t.fRef), sig = Math.hypot(1.25 * Math.abs(cents(pw.fa, pw.fb)) / 2, 0.1);
+      if (FP.kq > 0) {
+        // constant-rate tracker (a Kalman filter on pitch and its rate of change): each window is a measurement with
+        // sd from its two halves and its wobble (a beat null reads rough, so it counts for less instead of freezing the
+        // number); the shown value is the track moved forward by the window's delay, so a pin turn is followed without lag
+        // a window this rough (a sound over the note, or a deep beat null) is not a reading at all: hold the number
+        if (pw.wob > FP.liveWob || sig > FP.maxSig) { this.rough = now; this.pend = 0; return; }
+        this.rough = 0;
+        const dt0 = (now - this.lastLive) / sr, R = Math.max(FP.kr, sig, FP.kwob * pw.wob) ** 2;
+        if (this.val != null && this.kx != null && this.val !== this.kOut) { this.kx = this.val; this.kd = 0; this.kP = [Math.max(R, 0.25), 0, 0, 4]; this.pend = 0; } // a strike reading or a restore set the number: track from it
+        if (this.val == null || this.kx == null || dt0 > 1) { this.kx = this.val != null && dt0 <= 1 ? this.val : c; this.kd = 0; this.kP = [R, 0, 0, 4]; this.pend = 0; }
+        else {
+          const q = FP.kq, P = this.kP, dt = Math.min(dt0, 0.1); // after a gap (a held stretch) the track does not coast: a change must be confirmed
+          let x = this.kx + this.kd * dt, d = this.kd;
+          let p00 = P[0] + dt * (P[1] + P[2]) + dt * dt * P[3] + q * dt * dt * dt / 3, p01 = P[1] + dt * P[3] + q * dt * dt / 2, p11 = P[3] + q * dt;
+          const y = c - x, S = p00 + R;
+          if (Math.abs(y) > FP.gate * Math.sqrt(S) && Math.abs(y) > FP.jump) {
+            // a jump is taken only when the next windows, back to back, agree on the new pitch (a pin turn holds
+            // there; a passing tone or a knock does not)
+            const agree = this.pend > 0 && now - this.pendAt < 0.08 * sr && Math.abs(c - this.pendC) < Math.max(0.6, 2 * sig);
+            this.pend = agree ? this.pend + 1 : 1; this.pendAt = now; this.pendC = c;
+            if (this.pend < FP.confirm) { this.kx = x; this.kd = d; this.kP = [p00, p01, p01, p11]; this.lastLive = now; return; }
+            x = c; d = 0; p00 = R; p01 = 0; p11 = 4; // a real change (the second reading agrees): start from it
+          } else {
+            const k0 = p00 / S, k1 = p01 / S;
+            x += k0 * y; d += k1 * y; p11 -= k1 * p01; p01 -= k0 * p01; p00 -= k0 * p00;
+          }
+          this.pend = 0; this.kx = x; this.kd = Math.max(-FP.maxRate, Math.min(FP.maxRate, d)); this.kP = [p00, p01, p01, p11];
+        }
+        this.val = this.kOut = this.kx + FP.lead * this.kd * (n / sr) / 2;
+      } else {
       if (pw.wob > FP.liveWob) { this.rough = now; return; } // beat null: hold the number
       this.rough = 0;
       if (this.val != null && Math.abs(c - this.val) > Math.max(FP.jump, FP.jumpSig * sig)) { if (++this.pend < FP.confirm) return; }
       this.pend = 0;
       const dt = (now - this.lastLive) / sr, a = this.val == null || dt > 1 ? 1 : 1 - Math.exp(-dt / FP.tau);
       this.val = this.val == null ? c : this.val + a * (c - this.val);
+      }
       this.lastLive = now; this.f = pw.f;
       (this.hist || (this.hist = [])).push({ pos: now, val: this.val }); if (this.hist.length > 40) this.hist.shift();
       if (this.cb) this.cb({ kind: 'live', note: t.note, k: t.k, cents: this.val, raw: c, sigma: sig, wob: pw.wob, snr, f: pw.f, pos: now, win: n / sr });
@@ -2519,7 +2577,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       meas.push({ n, B: Math.exp(ls[ls.length >> 1]), lnSig: Math.max(0.08, sg[sg.length >> 1] / Math.sqrt(list.length)), count: list.length });
     }
     let M;
-    try { M = I.fitPiano(meas); } catch (e) { console.error('fit', e); M = Object.assign({}, I.PRIOR, { nMeas: 0 }); }
+    const pl = piano() && piano().plainLow;
+    try { M = I.fitPiano(meas, pl ? { mb: pl } : null); } catch (e) { console.error('fit', e); M = Object.assign({}, I.PRIOR, { nMeas: 0 }); }
     // the live fit always updates (the Sweep charts and the stability measure use it); a locked curve sets the targets
     RT.fitModel = M; RT.meas = meas;
     RT.fitCurve = I.curve(S.a4, M);
@@ -2640,7 +2699,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     RT.bp.type = 'bandpass'; RT.bp.Q.value = 30; RT.bp.frequency.value = 440;
     RT.an2 = ctx.createAnalyser(); RT.an2.fftSize = 4096; RT.f2buf = new Float32Array(RT.an2.fftSize);
     RT.inNode.connect(RT.bp); RT.bp.connect(RT.an2);
-    RT.sp = ctx.createScriptProcessor(2048, 1, 1); // 43 ms blocks: follow mode updates once per block
+    RT.sp = ctx.createScriptProcessor(1024, 1, 1); // 21 ms blocks: follow mode updates once per block
     RT.sink = ctx.createGain();
     RT.sink.gain.value = 0;
     RT.inNode.connect(RT.sp);
@@ -2989,7 +3048,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       F.liveAt = now;
       if (!d) return;
       d.cents = ev.cents; d.follow = 'live'; if (ev.sigma != null) d.fsig = ev.sigma; RT.needle = ev.cents;
-      if (now - folDrawAt < 45) return;
+      if (now - folDrawAt < 30) return;
     }
     folDrawAt = now;
     renderTuner();
@@ -3508,6 +3567,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('testBarOpt')) $('testBarOpt').value = S.testBar === false ? '0' : '1';
     setT('storageInfo', RT.storage === 'idb' ? 'Pianos, strikes and clips are saved in this browser on this device.' : "This browser won't let the page save data, so everything is kept only until the page closes.");
     setT('curveInfo', curveSummary());
+    const pls = $('plainLow');
+    if (pls) { if (!pls.options.length) { pls.append(new Option('Find it from the measurements', '0')); for (let n = 10; n <= 52; n++) pls.append(new Option(nn(n), String(n))); } pls.value = String((p && p.plainLow) || 0); }
     setT('calibInfo', 'Sample rate ' + (RT.ctx ? RT.ctx.sampleRate + ' Hz' : 'not started') + ' · A4 ' + S.a4 + ' Hz · mic processing (echo cancel, noise suppression, auto gain) requested off · ' +
       'cents ± is the repeatability of the reading on this strike (partial read on each half of the window), not absolute accuracy; validated on synthetic strikes only (Round 6). Methods and test sets: tests/README.md.');
   }
@@ -3515,7 +3576,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const c = RT.curve, M = RT.model, p = piano();
     if (!c) return '';
     const n = (M && M.nMeas) || 0;
-    return (p && p.curveLock ? 'Locked ' + fmtDate(p.curveLock.at) + ' from ' + p.curveLock.n + ' keys. ' : 'Not locked. ') + (n ? n + ' keys measured' + (M.mb ? ', break near ' + nn(M.mb) : '') : 'typical inharmonicity until keys are measured') + ' · A0 ' + fmtC(c.p1[1]) + ' c, C8 ' + fmtC(c.p1[88]) + ' c.';
+    return (p && p.curveLock ? 'Locked ' + fmtDate(p.curveLock.at) + ' from ' + p.curveLock.n + ' keys. ' : 'Not locked. ') + (n ? n + ' keys measured' + (M.mb ? ', wound/plain break at ' + nn(M.mb) + (p && p.plainLow ? ' (set by you)' : ' (found)') + ', B ×' + Math.exp(M.d || 0).toFixed(2) + ' below it' : '') : 'typical inharmonicity until keys are measured') + ' · A0 ' + fmtC(c.p1[1]) + ' c, C8 ' + fmtC(c.p1[88]) + ' c.';
   }
   function renderChip() { const p = piano(), v = curVisit(); setT('chipName', p ? p.name : 'Piano'); setT('chipVisit', v ? String(v.date).slice(0, 10) : ''); }
   function applyTheme() {
@@ -4463,6 +4524,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '6.9', id: '', at: '2026-12-19T00:15:41Z', items: [
+      'Tune, follow mode: the live number now trails the string by about 0.2 s instead of 0.4 s, and a small nudge of the pin shows in about 0.28 s instead of 0.38 s (synthetic single strings). It updates about every 20 to 30 ms, and the needle follows almost at once.',
+      'Tune: the live number is smoothed by a tracker that follows a steady pin turn without falling behind, and holds a held pitch to within about 0.02 cents on a single string. On a unison with the strings apart it swings more with the beats, so mute to one string for fine work.',
+      'Tune: a re-strike of the followed key shows its number about 0.25 s after the hammer instead of 0.35 s (from the low tenor down it still waits up to 0.35 s, so passing sounds are not taken for a strike).',
+      'Settings: Lowest plain (unwound) string. The inharmonicity fit steps at that key; leave it on "find it" to let the fit look for the step.'] },
     { v: '6.8', id: '', at: '2026-12-18T21:42:11Z', items: [
       'Tune: a Curve panel under the keyboard shows this piano\'s target curve with a dot for each key at its latest reading this visit. On the line is in tune; green, amber and red show how far off, with a ±σ bar. The followed key is a square that moves live. Tap anywhere on it to pick a key; the Key tab brings back the strike list.',
       'Beat wave: the scale is set by each strike and then held, so the wave simply shrinks as the note dies away instead of growing back. A sound that is not this note keeps the scale. The same goes for the debug wave panels.'] },
@@ -4620,7 +4686,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         if (nd) {
           if (target == null) { if (drawNeedle == null) drawNeedle = 0; }
           else if (drawNeedle == null || reduceMotion) drawNeedle = target;
-          else drawNeedle += (target - drawNeedle) * (1 - Math.exp(-dt / 0.09));
+          else drawNeedle += (target - drawNeedle) * (1 - Math.exp(-dt / 0.035)); // light: the live tracker already smooths
           nd.setAttribute('transform', 'translate(' + (mpos(drawNeedle) - METER.cx).toFixed(2) + ' 0)');
         }
         renderStatus();
@@ -4779,6 +4845,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       else setStatus('A4 must be between 400 and 480 Hz.', true);
       renderAll(); renderSettings();
     });
+    on('plainLow', 'change', e => { const p = piano(); if (!p) return; const v = +e.target.value; p.plainLow = v > 0 ? v : 0; DB.putPiano(p); updateCurve(); renderAll(); renderSettings(); });
     on('stretch', 'change', e => { S.stretch = e.target.value; saveSettings(); renderAll(); renderSettings(); });
     on('theme', 'change', e => { S.theme = e.target.value; saveSettings(); applyTheme(); relayout(); });
     on('testBarOpt', 'change', e => { S.testBar = e.target.value !== '0'; saveSettings(); renderAll(); relayout(); });
