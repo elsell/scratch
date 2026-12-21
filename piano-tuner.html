@@ -154,6 +154,8 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .wavebox{position:relative;border-top:1px solid var(--line);min-height:28px}
 .wavebox .wl{position:absolute;left:8px;top:4px;z-index:1;display:flex;gap:10px;align-items:baseline;pointer-events:none}
 .wavebox .wl .lbl{background:var(--s1)}
+.wavebox .wl .seg{pointer-events:auto;align-self:center}
+#v-tune .wavebox{min-height:56px}
 .wavebox .wr{position:absolute;right:8px;top:3px;z-index:1;text-align:right;pointer-events:none;background:var(--s1);padding:0 2px}
 .wavebox .wr .rate{font:700 clamp(14px,min(7cqh,5cqw),30px)/1 var(--mono)}
 .wavebox .wr .rq{font:10px/1.2 var(--mono);color:var(--tx2)}
@@ -378,9 +380,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       </div>
       <div class="meterbox"><svg id="meter" viewBox="0 0 360 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
       <div class="wavebox" id="tuneWaveBox">
-        <div class="wl"><span class="lbl" id="tuneWaveLbl">Beat wave · unison</span></div>
+        <div class="wl"><div class="seg sm" id="waveMode" role="tablist" aria-label="Panel"><button data-m="trace" role="tab">Trace</button><button data-m="beat" role="tab">Beats</button></div><span class="lbl" id="tuneWaveLbl">Cents · last 6 s</span></div>
         <div class="wr"><div class="rate" id="tuneRate">–</div><div class="rq" id="tuneRateQ"></div></div>
         <canvas class="fill" id="tuneWave"></canvas>
+        <canvas class="fill" id="tuneTrace" aria-label="Cents of the shown key over the last 6 seconds"></canvas>
       </div>
       <div class="facts">
         <div class="fact"><div class="lbl">Unison</div><div class="v" id="fUni">–</div></div>
@@ -2315,7 +2318,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     checkOff: 2,
     hints: true,
     debug: false,
-    octNote: 37, octOff: 1, kMode: 'both', testBar: true, histMode: 'curve',
+    octNote: 37, octOff: 1, kMode: 'both', testBar: true, histMode: 'curve', waveMode: 'trace',
     demo: { note: 49, strings: 3, off: 8, spread: 3 },
   };
   // RT: runtime objects (audio graph, loaded data). Not serialised.
@@ -2432,11 +2435,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         if (typeof o.testBar === 'boolean') S.testBar = o.testBar;
         if (typeof o.debug === 'boolean') S.debug = o.debug;
         if (o.histMode === 'key' || o.histMode === 'curve') S.histMode = o.histMode;
+        if (o.waveMode === 'trace' || o.waveMode === 'beat') S.waveMode = o.waveMode;
       }
     } catch (e) { /* storage blocked */ }
   }
   function saveSettings() {
-    try { localStorage.setItem(SKEY, JSON.stringify({ a4: S.a4, stretch: S.stretch, theme: S.theme, pianoId: S.pianoId, hints: S.hints, debug: S.debug, testBar: S.testBar, histMode: S.histMode, targetsV2: 1 })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(SKEY, JSON.stringify({ a4: S.a4, stretch: S.stretch, theme: S.theme, pianoId: S.pianoId, hints: S.hints, debug: S.debug, testBar: S.testBar, histMode: S.histMode, waveMode: S.waveMode, targetsV2: 1 })); } catch (e) { /* ignore */ }
   }
 
   /* ---------------- Storage (IndexedDB, falls back to memory) ---------------- */
@@ -3388,21 +3392,26 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   const tuneClass = c => (c == null || !isFinite(c) ? 'c-mute' : Math.abs(c) <= 1.5 ? 'c-ok' : Math.abs(c) <= 5 ? 'c-near' : 'c-off');
 
   /* ---------- meter ---------- */
-  const METER = { cx: 180, half: 170, top: 8, bot: 36 };
-  function mpos(c) { const a = Math.min(1, Math.abs(c) / 50); return METER.cx + Math.sign(c) * METER.half * Math.pow(a, 0.6); }
+  // 6.13: a linear scale that zooms by itself (±5, ±20 or ±50 c), so a cent is the same width everywhere on the scale
+  const METER = { cx: 180, half: 170, top: 8, bot: 36, range: 20 };
+  const METER_TICKS = { 5: [[0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5]], 20: [[0, 1, 2, 5, 10, 15, 20], [0, 2, 5, 10, 20]], 50: [[0, 2, 5, 10, 20, 30, 40, 50], [0, 10, 20, 50]] };
+  function mpos(c) { return METER.cx + METER.half * Math.max(-1, Math.min(1, c / METER.range)); }
   function buildMeter() {
     const m = $('meter'); if (!m) return;
     m.textContent = '';
+    const [ticks, labs] = METER_TICKS[METER.range] || METER_TICKS[20];
     m.append(sv('rect', { x: mpos(-1.5), y: METER.top, width: mpos(1.5) - mpos(-1.5), height: METER.bot - METER.top, style: 'fill:var(--ok);fill-opacity:.18' }));
     m.append(sv('line', { x1: 4, x2: 356, y1: METER.bot, y2: METER.bot, style: 'stroke:var(--line);stroke-width:1', 'vector-effect': 'non-scaling-stroke' }));
-    for (const c of [0, 1, 2, 5, 10, 20, 30, 50]) for (const s of c ? [-1, 1] : [1]) {
-      const x = mpos(s * c), major = [0, 5, 10, 20, 50].includes(c);
+    for (const c of ticks) for (const s of c ? [-1, 1] : [1]) {
+      const x = mpos(s * c), major = labs.includes(c);
       m.append(sv('line', { x1: x, x2: x, y1: METER.bot - (major ? 12 : 6), y2: METER.bot, style: 'stroke:var(--tx3);stroke-width:1', 'vector-effect': 'non-scaling-stroke' }));
-      if (major || c === 2) { const t = sv('text', { x, y: METER.bot + 12, 'text-anchor': 'middle', style: 'fill:var(--tx3);font:9px ui-monospace,Menlo,monospace' }); t.textContent = c === 0 ? '0' : (s < 0 ? '\u2212' : '+') + c; m.append(t); }
+      if (major) { const t = sv('text', { x, y: METER.bot + 12, 'text-anchor': 'middle', style: 'fill:var(--tx3);font:9px ui-monospace,Menlo,monospace' }); t.textContent = c === 0 ? '0' : (s < 0 ? '\u2212' : '+') + c; m.append(t); }
     }
     const g = sv('g', { id: 'needle' });
+    g.append(sv('rect', { id: 'needleSig', x: METER.cx, y: METER.top - 4, width: 0, height: METER.bot - METER.top + 6, style: 'fill:var(--tx);fill-opacity:.16' }));
     g.append(sv('rect', { id: 'needleBar', x: METER.cx - 1.5, y: METER.top - 4, width: 3, height: METER.bot - METER.top + 6, style: 'fill:var(--tx)' }));
     m.append(g);
+    const rl = sv('text', { x: 356, y: METER.top - 1, 'text-anchor': 'end', style: 'fill:var(--tx3);font:9px ui-monospace,Menlo,monospace' }); rl.textContent = 'scale \u00b1' + METER.range + ' c'; m.append(rl);
   }
 
   /* ---------- status (listening / measuring / settled / strike again) ---------- */
@@ -3478,10 +3487,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     setT('fRing', r && r.beatDur ? r.beatDur.toFixed(1) + ' s' + (d.stage === 'early' ? ' 1st' : '') : '–');
     // beat wave on the partial the unison is judged on
     if (note) { RT.waveNote = note + 'k' + ((r && r.kB) || E.measurePartial(note)); setWaveFreq(partialFreq(note, (r && r.kB) || E.measurePartial(note))); }
+    if (S.waveMode !== 'beat') { renderTraceHead(); } else {
     setT('tuneWaveLbl', note ? 'Beat wave · ' + nn(note) + ' k' + ((r && r.kB) || E.measurePartial(note)) + ' ' + Math.round(RT.waveF || 0) + ' Hz' : 'Beat wave · unison');
     setT('tuneRate', u ? (u.state === 'clean' ? 'clean' : u.state === 'beating' ? (u.rate ? u.rate.toFixed(1) + '/s' : 'slow') : '…') : '–');
     cls('tuneRate', 'rate ' + (u ? (u.state === 'clean' ? 'c-ok' : u.state === 'beating' ? 'c-near' : 'c-mute') : 'c-mute'));
     setT('tuneRateQ', u ? 'conf ' + u.conf.toFixed(2) + ' · ' + (u.depth || 0).toFixed(1) + ' dB · ' + (u.beatDur || 0).toFixed(1) + ' s' + (u.state === 'beating' && !u.rate ? ' · <2 beats in window' : '') : '');
+    }
     const lb = $('lockBtn');
     if (lb) { lb.textContent = S.lock ? 'Lock ' + nn(S.lock) : 'Auto'; lb.classList.toggle('on', !!S.lock); lb.setAttribute('aria-pressed', S.lock ? 'true' : 'false'); }
     renderStatus();
@@ -4584,6 +4595,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '6.13', id: '', at: '2026-12-21T12:05:00Z', items: [
+      'Tune: a Trace panel (the default; Beats is one tap away) plots the shown key\'s cents over the last 6 s on the meter\'s own scale: a live line while you turn the pin, with its ±1σ band, and a dot with a 1σ bar for each strike. The green band is ±1.5 c.',
+      'Tune: the trace shows how fast the reading is moving (c/s, a straight-line fit to the last 0.6 s of the live line), so you can see the pin respond before the number settles.',
+      'Tune: the meter scale is now linear, so a cent is the same width everywhere, and it zooms by itself to ±5, ±20 or ±50 c. It zooms out at once when the reading needs room and back in only after it stays small for 0.7 s. The current scale is printed on the meter, and a shaded band around the needle shows the reading\'s ±1σ.'] },
     { v: '6.12', id: '', at: '2026-12-21T11:40:10Z', items: [
       'Targets now come from this piano\'s measured curve by default. A Targets setting saved before this build (such as equal temperament, no stretch) switches over to the measured curve once.',
       'Tune: whenever the targets are not this piano\'s measured curve, an amber line at the top of the Tune screen says what they are, with Use curve to switch back in one tap.'] },
@@ -4744,6 +4759,124 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const p = piano();
     setT('exportInfo', msg || (EXP.files ? EXP.count + ' strikes from ' + EXP.visits + (EXP.visits === 1 ? ' visit' : ' visits') + ', ' + EXP.withClip + ' with audio' + (EXP.short ? ' (' + EXP.short + ' marked not clean: short, clipped or very quiet)' : '') + '. Tap Share, then save to Files or attach in Claude.' : 'Bundles ' + (p ? p.name : 'this piano') + "'s visits, every strike's readings and its audio clip into JSON files you can attach in a chat. Nothing is removed."));
   }
+  /* ================= 6.13: cents trace and meter zoom ================= */
+  // The trace shows the shown key's cents over the last 6 s on the same scale as the meter: the live line while the pin
+  // turns (with its ±1σ band), and a dot with a 1σ bar for each strike reading. The meter zooms to ±5, ±20 or ±50 c:
+  // out at once when the reading needs room, back in only after it has stayed small for 0.7 s, so the scale never flickers.
+  const TR = { note: 0, pts: [], dots: [], lastD: null, zoomAt: 0, headAt: 0, sigKey: '' };
+  const TR_SPAN = 6;
+  function curSig() {
+    const d = RT.disp || {};
+    const s = d.follow ? d.fsig : d.final && d.r ? d.r.centsSigma : null;
+    return s != null && isFinite(s) ? s : null;
+  }
+  function meterZoom(target, ts) {
+    if (target == null) { TR.zoomAt = 0; return false; }
+    const need = Math.abs(target) + (curSig() || 0), want = need <= 4.2 ? 5 : need <= 17 ? 20 : 50;
+    let set = 0;
+    if (want > METER.range) set = want;
+    else if (want < METER.range) { if (!TR.zoomAt) TR.zoomAt = ts; else if (ts - TR.zoomAt > 700) set = want; }
+    else TR.zoomAt = 0;
+    if (!set) return false;
+    METER.range = set; TR.zoomAt = 0; buildMeter(); TR.sigKey = '';
+    return true;
+  }
+  function meterSigma() {
+    const r = $('needleSig'); if (!r) return;
+    const s = curSig(), w = s ? Math.min(2 * METER.half, 2 * s * METER.half / METER.range) : 0, key = w.toFixed(1);
+    if (key === TR.sigKey) return;
+    TR.sigKey = key; r.setAttribute('width', key); r.setAttribute('x', (METER.cx - w / 2).toFixed(1));
+  }
+  function traceTick(ts) {
+    const d = RT.disp;
+    if (!d || !d.note) return;
+    if (d.note !== TR.note) { TR.note = d.note; TR.pts = []; TR.dots = []; }
+    const has = d.cents != null && isFinite(d.cents);
+    if (d !== TR.lastD) { TR.lastD = d; if (d.final && has) TR.dots.push({ t: ts, c: d.cents, s: curSig() || 0 }); }
+    const live = has && ((d.live && !d.final) || (d.follow === 'live' && RT.follow && performance.now() - RT.follow.liveAt < 400));
+    const last = TR.pts[TR.pts.length - 1];
+    if (live && (!last || ts - last.t > 15)) TR.pts.push({ t: ts, c: d.cents, s: d.fsig || 0 });
+    const old = ts - (TR_SPAN + 1) * 1000;
+    while (TR.pts.length && TR.pts[0].t < old) TR.pts.shift();
+    while (TR.dots.length && TR.dots[0].t < old) TR.dots.shift();
+  }
+  // how fast the reading is moving: a straight-line fit to the last 0.6 s of the live line (c/s); null if too little
+  function traceTrend(ts) {
+    const p = TR.pts.filter(q => q.t > ts - 600);
+    if (p.length < 8 || p[p.length - 1].t - p[0].t < 300 || ts - p[p.length - 1].t > 200) return null;
+    let st = 0, sc = 0; for (const q of p) { st += q.t; sc += q.c; } st /= p.length; sc /= p.length;
+    let num = 0, den = 0; for (const q of p) { num += (q.t - st) * (q.c - sc); den += (q.t - st) * (q.t - st); }
+    return den > 0 ? 1000 * num / den : null;
+  }
+  function renderTraceHead(ts) {
+    const note = (RT.disp && RT.disp.note) || 0;
+    setT('tuneWaveLbl', note ? 'Cents · ' + nn(note) + ' · last ' + TR_SPAN + ' s' : 'Cents · last ' + TR_SPAN + ' s');
+    const tr = ts != null ? traceTrend(ts) : null;
+    setT('tuneRate', tr == null ? '–' : (Math.abs(tr) < 0.05 ? '0.0' : (tr > 0 ? '+' : '\u2212') + Math.abs(tr).toFixed(1)) + ' c/s');
+    cls('tuneRate', 'rate ' + (tr == null ? 'c-mute' : Math.abs(tr) < 0.5 ? 'c-ok' : 'c-near'));
+    setT('tuneRateQ', tr == null ? '' : 'trend, last 0.6 s');
+  }
+  function drawTrace(id, ts) {
+    const c = $(id), g = fitCanvas(c);
+    if (!g || c.width < 4) return;
+    if (ts - TR.headAt > 150) { TR.headAt = ts; renderTraceHead(ts); }
+    // the trace's own scale covers everything in its 6 s (±5, ±20 or ±50 c), so the way into tune stays in view
+    let need = 0; const t0 = ts - TR_SPAN * 1000;
+    for (const q of TR.pts) if (q.t >= t0) need = Math.max(need, Math.abs(q.c) + q.s);
+    for (const q of TR.dots) if (q.t >= t0) need = Math.max(need, Math.abs(q.c) + q.s);
+    const w = c.width, h = c.height, C = colors(), d = DPR(), R = need <= 4.5 ? 5 : need <= 19 ? 20 : 50;
+    const L = 26 * d, top = 26 * d, bot = h - 12 * d, amp = Math.max(4, (bot - top) / 2), cy = top + amp;
+    const xOf = t => L + (w - L - 4 * d) * (1 - (ts - t) / (TR_SPAN * 1000));
+    const yOf = v => cy - Math.max(-1, Math.min(1, v / R)) * amp;
+    g.clearRect(0, 0, w, h);
+    g.font = (9 * d) + 'px ' + (getComputedStyle(document.documentElement).getPropertyValue('--mono') || 'monospace');
+    // in-tune band and value grid, on the meter's own scale
+    g.globalAlpha = 0.18; g.fillStyle = C.good; g.fillRect(L, yOf(1.5), w - L, yOf(-1.5) - yOf(1.5)); g.globalAlpha = 1;
+    g.strokeStyle = C.line; g.lineWidth = 1; g.fillStyle = C.muted; g.textAlign = 'right'; g.textBaseline = 'middle';
+    let lastLab = -1e9;
+    for (const v of (METER_TICKS[R] || METER_TICKS[20])[1]) for (const s of v ? [1, -1] : [1]) {
+      const y = Math.round(yOf(s * v)) + 0.5, lab = s > 0 && (v === 0 || Math.abs(yOf(v) - yOf(lastLab)) >= 11 * d);
+      if (s > 0 && lab) lastLab = v;
+      g.globalAlpha = v ? 0.6 : 1; g.strokeStyle = v ? C.line : C.text2;
+      g.beginPath(); g.moveTo(L, y); g.lineTo(w, y); g.stroke(); g.globalAlpha = 1;
+      if ((v === 0 || Math.abs(yOf(v) - yOf(lastLab)) < 0.5) && y < bot - 5 * d) g.fillText(v ? (s < 0 ? '\u2212' : '+') + v : '0', L - 3 * d, y);
+    }
+    g.textAlign = 'center'; g.textBaseline = 'top'; g.strokeStyle = C.line;
+    for (let s = 0; s <= TR_SPAN; s += 2) { const x = Math.round(xOf(ts - s * 1000)) + 0.5; g.globalAlpha = 0.5; g.beginPath(); g.moveTo(x, top); g.lineTo(x, bot); g.stroke(); g.globalAlpha = 1; g.fillText(s ? '\u2212' + s + 's' : 'now', Math.min(w - 10 * d, x), bot + 1 * d); }
+    if (!TR.pts.length && !TR.dots.length) {
+      g.fillStyle = C.muted; g.textBaseline = 'middle'; g.fillText('strike a key: each reading lands here, and the live line follows the pin', (L + w) / 2, cy - 10 * d);
+      return;
+    }
+    // the live line in runs (a gap over 0.2 s breaks it), with its ±1σ band
+    const runs = []; let run = [];
+    for (const p of TR.pts) { if (run.length && p.t - run[run.length - 1].t > 200) { runs.push(run); run = []; } run.push(p); }
+    if (run.length) runs.push(run);
+    for (const r of runs) {
+      if (r.some(p => p.s > 0)) {
+        g.beginPath(); r.forEach((p, i) => { const x = xOf(p.t), y = yOf(p.c + p.s); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+        for (let i = r.length - 1; i >= 0; i--) g.lineTo(xOf(r[i].t), yOf(r[i].c - r[i].s));
+        g.closePath(); g.globalAlpha = 0.14; g.fillStyle = C.text; g.fill(); g.globalAlpha = 1;
+      }
+      g.beginPath(); r.forEach((p, i) => { const x = xOf(p.t), y = yOf(p.c); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+      g.strokeStyle = C.text; g.lineWidth = 1.6 * d; g.stroke();
+    }
+    // strike readings: a dot with a 1σ bar, coloured like the number
+    for (const q of TR.dots) {
+      const x = xOf(q.t), y = yOf(q.c), a = Math.abs(q.c), col = a <= 1.5 ? C.good : a <= 5 ? C.near : C.off;
+      if (q.s > 0) { g.strokeStyle = col; g.lineWidth = 1.5 * d; g.beginPath(); g.moveTo(x, yOf(q.c + q.s)); g.lineTo(x, yOf(q.c - q.s)); g.stroke(); }
+      g.fillStyle = col; g.beginPath(); g.arc(x, y, 3.5 * d, 0, 2 * Math.PI); g.fill();
+      if (a > R) { g.fillStyle = C.muted; g.textBaseline = q.c > 0 ? 'top' : 'bottom'; g.fillText(fmtC(q.c), x, y + (q.c > 0 ? 5 : -5) * d); }
+    }
+  }
+  function setWaveMode(m, save) {
+    S.waveMode = m === 'beat' ? 'beat' : 'trace';
+    if (save) saveSettings();
+    for (const b of document.querySelectorAll('#waveMode [data-m]')) { const on = b.getAttribute('data-m') === S.waveMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); }
+    const bw = $('tuneWave'), tc = $('tuneTrace');
+    if (bw) bw.style.display = S.waveMode === 'beat' ? '' : 'none';
+    if (tc) tc.style.display = S.waveMode === 'beat' ? 'none' : '';
+    if (typeof renderTuner === 'function') safe(renderTuner, 'waveMode');
+  }
   /* ================= Beat wave ================= */
   // The last 3 s of the band-passed partial as a filled min/max envelope, 10 ms per column, scrolling in real time.
   // A raw ring of 3.5 s is kept, so when the partial changes (a new note was read) the whole window is re-filtered at once
@@ -4835,15 +4968,18 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     try {
       if (S.tab === 'tune') {
         const target = RT.disp && RT.disp.cents != null && isFinite(RT.disp.cents) ? Math.max(-50, Math.min(50, RT.disp.cents)) : null;
-        const nd = $('needle');
+        let nd = $('needle');
         if (nd) {
           if (target == null) { if (drawNeedle == null) drawNeedle = 0; }
           else if (drawNeedle == null || reduceMotion) drawNeedle = target;
           else drawNeedle += (target - drawNeedle) * (1 - Math.exp(-dt / 0.035)); // light: the live tracker already smooths
+          if (meterZoom(target, ts)) nd = $('needle');
           nd.setAttribute('transform', 'translate(' + (mpos(drawNeedle) - METER.cx).toFixed(2) + ' 0)');
+          meterSigma();
         }
+        traceTick(ts);
         renderStatus();
-        if (!S.debug || window.innerWidth >= 900) drawBeatWave('tuneWave');
+        if (!S.debug || window.innerWidth >= 900) { if (S.waveMode === 'beat') drawBeatWave('tuneWave'); else drawTrace('tuneTrace', ts); }
         drawLive();
         // the curve panel: live while a key is followed, otherwise a few times a second (new readings, resize)
         if (!S.debug && S.histMode === 'curve' && ts - (RT.tcTick || 0) > (RT.follow ? 90 : 400)) { RT.tcTick = ts; drawTuneCurve(); }
@@ -4940,6 +5076,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     // client
     on('clientVisit', 'change', e => { S.clientVisit = e.target.value; stopClips(); renderClient(); });
     for (const b of document.querySelectorAll('#histMode [data-m]')) b.addEventListener('click', () => safe(() => setHistMode(b.getAttribute('data-m')), 'histMode'));
+    for (const b of document.querySelectorAll('#waveMode [data-m]')) b.addEventListener('click', () => safe(() => setWaveMode(b.getAttribute('data-m'), true), 'waveMode'));
+    setWaveMode(S.waveMode, false);
     on('tuneCurve', 'click', ev => safe(() => tuneCurvePick(ev), 'curvePick'));
     for (const b of document.querySelectorAll('#kMode [data-mode]')) b.addEventListener('click', () => safe(() => { S.kMode = b.getAttribute('data-mode'); renderClient(); }, 'mode'));
     on('clientPlot', 'click', clientPick);
