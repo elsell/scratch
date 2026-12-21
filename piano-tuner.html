@@ -268,6 +268,23 @@ table.cmp{border-collapse:collapse;font:10px/1.3 var(--mono);margin:6px 0;width:
 .empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px;color:var(--tx3);font:12px/1.4 var(--sans)}
 
 /* ---------- CLIENT ---------- */
+#v-client.cc>:not(.khead):not(#ccPanel){display:none}
+#v-client.cc{grid-template-rows:auto minmax(0,1fr);grid-template-areas:"khead" "cc";grid-template-columns:minmax(0,1fr)}
+#v-client.cc #ccStart{display:none}
+.ccpanel{grid-area:cc;overflow:auto}
+.ccbody{display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px}
+.ccnote{font:700 clamp(48px,16vh,120px)/1 var(--sans)}
+.ccnote.done{font-size:clamp(28px,6vh,44px)}
+.cckb .lit{fill:var(--prov);stroke:var(--prov)}
+.ccwhere{font:14px/1.3 var(--sans);color:var(--tx2)}
+.cckb{height:clamp(50px,12vh,90px)}
+.ccmsg{font:15px/1.4 var(--sans);text-align:center;max-width:36em;min-height:2.8em}
+.ccmsg.warn{color:var(--warn)}.ccmsg.ok{color:var(--ok)}
+.ccbtns{display:flex;gap:8px}
+.ccbtns [hidden]{display:none}
+.ccsum{font:14px/1.4 var(--sans);max-width:40em}
+#ccRes{width:100%;max-width:40em}
+.app.ccon:not(.present) .testbar .tb-tune{display:flex}
 #v-client{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"khead" "kstats" "kplot" "kplay"}
 @media (orientation:landscape){#v-client{grid-template-columns:minmax(0,1fr) minmax(220px,34%);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"khead kstats" "kplot kstats" "kplay kplay"}}
 .khead{grid-area:khead;display:flex;flex-direction:row;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 8px}
@@ -465,11 +482,23 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <select id="clientVisit" class="tech-only" aria-label="Visit"></select>
     <div class="seg" id="kMode"><button data-mode="before">Before</button><button data-mode="after">After</button><button data-mode="both" class="on">Before → after</button></div>
     <button class="btn sm" id="playAll">Play all</button>
+    <button class="btn sm" id="ccStart">Self-check</button>
     <button class="btn sm tech-only" id="presentOn">Show client</button>
     <button class="btn sm present-only" id="presentOff">Done</button>
   </div>
   <div class="kstats" id="clientStats"></div>
   <div class="pn kplot"><div class="ph"><span class="lbl">Each note vs this piano's tuning curve</span><span class="sp"></span><span class="legend"><span>○ before</span><span>● after</span><span>— curve</span></span></div><div class="pb"><canvas class="fill" id="clientPlot"></canvas><div class="empty" id="clientEmpty" hidden>No measurements in this visit yet. Run the before pass on the Sweep screen.</div></div></div>
+  <div class="pn ccpanel" id="ccPanel" hidden>
+    <div class="ph"><span class="lbl">Piano self-check</span><span class="sp"></span><span class="v" id="ccProg"></span><button class="btn sm" id="ccStop">Stop</button></div>
+    <div class="ccbody">
+      <div class="ccnote" id="ccNote">–</div>
+      <div class="ccwhere" id="ccWhere"></div>
+      <svg class="kbsvg cckb" id="ccKb" role="img" aria-label="Keyboard: the key to play is outlined"></svg>
+      <div class="ccmsg" id="ccMsg" role="status" aria-live="polite"></div>
+      <div class="ccbtns"><button class="btn pri" id="ccMic">Start listening</button><button class="btn" id="ccSkip">Skip this key</button></div>
+      <div id="ccRes"></div>
+    </div>
+  </div>
   <div class="pn kplay"><div class="ph"><span class="lbl">Tap a key to hear it</span><span class="sp"></span><span class="v" id="kNow"></span></div><svg class="kbsvg" id="kbPlay" role="img" aria-label="Keyboard: tap a key to hear its before and after recording"></svg></div>
 </section>
 </main>
@@ -2590,7 +2619,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   const piano = () => RT.pianos.find(p => p.id === S.pianoId) || RT.pianos[0] || null;
   function curVisit() {
     const p = piano();
-    return p && p.visits.length ? p.visits[p.visits.length - 1] : null;
+    if (!p || !p.visits.length) return null;
+    // 6.15: a running client check takes its own visit; otherwise the latest tuning visit (client checks are skipped)
+    if (RT.cc && RT.cc.visitId) { const v = p.visits.find(x => x.id === RT.cc.visitId); if (v) return v; }
+    for (let i = p.visits.length - 1; i >= 0; i--) if (p.visits[i].kind !== 'client') return p.visits[i];
+    return p.visits[p.visits.length - 1];
   }
   const curVisitId = () => (curVisit() || {}).id || '';
   function newPiano(name) {
@@ -2956,6 +2989,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     // a strike that began before the last tab change belongs to the screen it was struck on: drop it
     const age = ((x.length - ((info && info.preRoll) || 0)) / sr) * 1000;
     if (RT.tabAt && performance.now() - age < RT.tabAt - 50) return;
+    if (RT.cc && S.tab === 'client') { if (!RT.cc.done) handleCcStrike(x, info, sr); return; }
     if (S.tab === 'check') { if (!info || info.stage !== 'early') handleCheckStrike(x, info, sr); return; }
     if (S.tab === 'sweep' && typeof handleSweepStrike === 'function') { handleSweepStrike(x, info, sr); return; }
     if (info && info.stage === 'final' && RT.early && RT.early.has(info.onset)) { finishEarly(x, info, sr); return; }
@@ -4533,7 +4567,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const vid = clientVisitId(), v = p.visits.find(x => x.id === vid);
     setT('clientTitle', p.name); setT('clientSub', v ? ' · ' + fmtDate(v.date) : '');
     const vs = $('clientVisit'); vs.textContent = '';
-    p.visits.slice().reverse().forEach((x, i) => vs.append(new Option(fmtDate(x.date) + (i === 0 ? ' (current)' : ''), x.id)));
+    const cur = curVisitId();
+    p.visits.slice().reverse().forEach(x => vs.append(new Option(fmtDate(x.date) + (x.kind === 'client' ? ' · client check' : x.id === cur ? ' (current)' : ''), x.id)));
     vs.value = vid;
     for (const b of document.querySelectorAll('#kMode [data-mode]')) b.classList.toggle('on', b.getAttribute('data-mode') === S.kMode);
     const sum = noteSummary(vid);
@@ -4553,6 +4588,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (!RT.kbPlay) RT.kbPlay = buildKbSvg($('kbPlay'), n => playKey(n));
     drawClientPlot();
     renderClientPlaying();
+    renderCc();
   }
   function drawClientPlot() {
     const sum = RT.clientSum || new Map();
@@ -4686,6 +4722,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '6.15', id: '', at: '2026-12-21T12:40:00Z', items: [
+      'Client: Self-check. It lights up 9 keys one at a time (C1 to C7, with A3, middle C and A4), says where each one is in plain words, and reads each strike at the lit key. A key that is not heard clearly is asked for again, up to 3 times. Works in Show client mode, so a client can do it on their own.',
+      'The check is saved as its own visit, marked client check, so it never mixes with your tuning visits. Its result: each key against this piano\'s targets, and its pitch change since the last tuning\'s reading of the same key, each with 1\u03c3. A key is marked moved when the change is more than 2\u03c3 + 1 c.'] },
     { v: '6.14', id: '', at: '2026-12-21T12:20:00Z', items: [
       'Settings: Curve method. Interval-weighted solves every key at once so that octaves, pure twelfths and double octaves match as closely as they can together, with fifths and fourths kept at their equal-temperament tempering, for comparison with PianoMeter-style curves. The octave blend stays the default.',
       'Settings shows both methods side by side for this piano: the cents at A0, A1 to A7 and C8, and the median pitch mismatch of each octave type and of twelfths in the bass, middle and treble.',
@@ -4972,6 +5011,131 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (tc) tc.style.display = S.waveMode === 'beat' ? 'none' : '';
     if (typeof renderTuner === 'function') safe(renderTuner, 'waveMode');
   }
+  /* ================= 6.15: guided client self-check ================= */
+  // A client (or the tuner, on one device) plays 9 keys one at a time. Each strike is read at the key the check asks
+  // for, as on the before pass, and saved in a visit of its own marked as a client check. The result compares each
+  // key with this piano's targets and with the same key at the last tuning (frequency ratio, so it does not depend on
+  // which targets are set), with a 1σ for each, and flags a key as moved when the change is more than 2σ + 1 c.
+  const CC_KEYS = [4, 16, 28, 37, 40, 49, 52, 64, 76];
+  const CC_WHERE = { 4: '3 octaves below middle C', 16: '2 octaves below middle C', 28: 'one octave below middle C', 37: 'the A just below middle C', 40: 'middle C', 49: 'the A just above middle C', 52: 'one octave above middle C', 64: '2 octaves above middle C', 76: '3 octaves above middle C' };
+  const CC_MAXTRY = 3, CC_SIG = 1.5;
+  function ccStart() {
+    const p = piano(); if (!p) return;
+    stopClips();
+    const v = { id: uid(), date: new Date().toISOString(), kind: 'client' };
+    p.visits.push(v); p.used = Date.now(); DB.putPiano(p);
+    RT.cc = { visitId: v.id, i: 0, tries: 0, best: null, msg: null, done: false, skipped: [] };
+    if (RT.det) RT.det.post = SWEEP_POST; // full-ring capture, as on the passes
+    ccSync(); renderCc();
+  }
+  function ccStop() {
+    if (!RT.cc) return;
+    const id = RT.cc.visitId, any = visitStrikes(id).length;
+    if (!any) { const p = piano(); if (p) { p.visits = p.visits.filter(v => v.id !== id); DB.putPiano(p); } } // an empty check leaves no visit behind
+    else S.clientVisit = id;
+    RT.cc = null;
+    if (RT.det) RT.det.post = S.tab === 'sweep' ? SWEEP_POST : 0;
+    renderCc(); renderClient();
+  }
+  const ccKey = () => (RT.cc && !RT.cc.done ? CC_KEYS[RT.cc.i] : 0);
+  function ccSync() { const n = ccKey(); if (n) { S.sel = n; S.demo.note = n; const d = $('demoNote'); if (d) d.value = String(n); } }
+  function ccAdvance(skip) {
+    const C = RT.cc; if (!C) return;
+    if (skip) C.skipped.push(CC_KEYS[C.i]);
+    C.i++; C.tries = 0; C.best = null;
+    if (C.i >= CC_KEYS.length) { C.done = true; C.msg = null; if (RT.det) RT.det.post = 0; }
+    else C.msg = skip ? { t: 'Skipped. Next: ' + nn(CC_KEYS[C.i]) + '.', k: '' } : C.msg;
+    ccSync(); renderCc();
+  }
+  function ccSave(n, x, sr, rr, info, inh) {
+    rr.pass = 'client';
+    saveStrike(x, sr, rr, uid(), inh, 0, info).then(() => { if (S.tab === 'client') renderCc(); }).catch(e => storageWarn(e));
+  }
+  function handleCcStrike(x, info, sr) {
+    const C = RT.cc, exp = ccKey();
+    if (!C || !exp || (info && info.stage === 'early')) return;
+    let r = null;
+    try { r = E.analyzeStrike(x, sr, info, { a4: S.a4, stretch: S.stretch, recentNote: exp }); } catch (e) { return; }
+    let rr = null;
+    if (r && r.ok && r.note === exp) rr = r;
+    else if (r && r.note === exp && (r.pStrike || 0) >= 0.3) {
+      try { const rl = E.analyzeStrike(x, sr, info, { a4: S.a4, stretch: S.stretch, lock: exp }); if (rl && rl.ok) { rl.pStrike = r.pStrike; rr = rl; } } catch (e) { /* ignore */ }
+    }
+    if (!rr && !(r && (r.pStrike || 0) >= 0.3)) { logDecision({ r, out: 'ignored', msg: 'Client check: expected ' + nn(exp) + ', no strike (p ' + ((r && r.pStrike) || 0).toFixed(2) + ')' }); return; } // a ring's tail, a bump, room noise: say nothing
+    if (!rr && r && r.note === C.lastKey && Date.now() - C.lastAt < 4000) return; // the key just taken, still ringing or played twice: not a mistake
+    if (!rr) {
+      const heard = r && r.ok && r.note && Math.abs(r.note - exp) <= 24 ? nn(r.note) : '';
+      C.msg = heard ? { t: 'That sounded like ' + heard + '. Play the lit key, ' + nn(exp) + '.', k: 'warn' } : { t: 'I couldn\u2019t hear a clear note. Play ' + nn(exp) + ' once, firmly, and let it ring.', k: 'warn' };
+      logDecision({ r, out: 'ignored', msg: 'Client check: expected ' + nn(exp) + (heard ? ', heard ' + heard : ', no clear strike') });
+      renderCc(); return;
+    }
+    const inh = measureStrike(x, sr, info, rr);
+    C.tries++;
+    const sig = rr.centsSigma || 0;
+    if (!C.best || sig < (C.best.rr.centsSigma || 9)) C.best = { x, sr, rr, info, inh };
+    RT.disp = { note: exp, cents: rr.cents, final: true, live: false, conf: rr.conf, r: rr, prov: false };
+    if (sig > CC_SIG && C.tries < CC_MAXTRY) { C.msg = { t: 'Heard it, but not clearly enough to measure. Play ' + nn(exp) + ' again and let it ring until the next key lights up.', k: 'warn' }; renderCc(); return; }
+    C.lastKey = exp; C.lastAt = Date.now();
+    const b = C.best; ccSave(exp, b.x, b.sr, b.rr, b.info, b.inh);
+    C.msg = { t: 'Got ' + nn(exp) + (sig > CC_SIG ? ' (less sure: \u03c3 ' + sig.toFixed(1) + ' c)' : '') + '.', k: 'ok' };
+    ccAdvance(false);
+  }
+  // the last tuning's reading of a key: the latest visit before this check that isn't a client check and has the key
+  function ccRef(n, beforeId) {
+    const p = piano(); if (!p) return null;
+    const vs = p.visits, i0 = vs.findIndex(v => v.id === beforeId);
+    for (let i = (i0 < 0 ? vs.length : i0) - 1; i >= 0; i--) {
+      if (vs[i].kind === 'client') continue;
+      const s = noteSummary(vs[i].id).get(n);
+      if (s) { const q = s.after && s.after !== s.before ? s.after : s.before; return { q, visit: vs[i], after: q === s.after }; }
+    }
+    return null;
+  }
+  function ccResults(visitId) {
+    const sum = noteSummary(visitId), rows = [];
+    for (const n of CC_KEYS) {
+      const s = sum.get(n); if (!s) { rows.push({ n, miss: true }); continue; }
+      const q = s.list.filter(x => x.r.pass === 'client').pop() || s.before, sg = q.r.centsSigma || 0;
+      const ref = ccRef(n, visitId);
+      let drift = null, dsig = null, moved = false;
+      if (ref && ref.q.r.freq > 0 && q.r.freq > 0 && (ref.q.r.k || 1) === (q.r.k || 1)) {
+        drift = 1200 * Math.log2(q.r.freq / ref.q.r.freq); dsig = Math.hypot(sg, ref.q.r.centsSigma || 0);
+        moved = Math.abs(drift) > 2 * dsig + 1;
+      }
+      rows.push({ n, c: q.r.cents, sg, drift, dsig, moved, ref });
+    }
+    return rows;
+  }
+  function renderCc() {
+    const v = $('v-client'), pn = $('ccPanel');
+    if (!v || !pn) return;
+    const C = RT.cc, on = !!C;
+    v.classList.toggle('cc', on); $('app').classList.toggle('ccon', on);
+    if (pn.hidden === on) pn.hidden = !on;
+    if (!on) return;
+    if (!RT.kbCc) RT.kbCc = buildKbSvg($('ccKb'), null);
+    const n = ccKey(), done = C.done;
+    const got = new Set(visitStrikes(C.visitId).map(s => s.note));
+    paintKb(RT.kbCc, m => (m === n ? 'lit' : got.has(m) ? 'good' : CC_KEYS.includes(m) && !C.skipped.includes(m) && !done ? 'sample' : ''));
+    setT('ccProg', done ? 'done' : 'key ' + (C.i + 1) + ' of ' + CC_KEYS.length);
+    setT('ccNote', done ? 'Thank you' : nn(n)); cls('ccNote', 'ccnote' + (done ? ' done' : ''));
+    setT('ccWhere', done ? 'That\u2019s all the keys.' : CC_WHERE[n] || '');
+    const live = RT.mic || RT.sources.size;
+    const m = C.msg || { t: done ? '' : live ? 'Play the lit key once, firmly, and let it ring until the next key lights up.' : 'Tap Start listening, then play the lit key.', k: '' };
+    setT('ccMsg', m.t); cls('ccMsg', 'ccmsg' + (m.k ? ' ' + m.k : ''));
+    const mic = $('ccMic'); if (mic) mic.hidden = !!live || done;
+    const sk = $('ccSkip'); if (sk) sk.hidden = done;
+    setT('ccStop', done ? 'Done' : 'Stop');
+    const res = $('ccRes');
+    if (!done) { if (res.childElementCount) res.textContent = ''; return; }
+    const rows = ccResults(C.visitId), ok = rows.filter(r => !r.miss), inT = ok.filter(r => Math.abs(r.c) <= 1.5).length, mv = ok.filter(r => r.moved);
+    const dr = ok.filter(r => r.drift != null).map(r => r.drift), ref = (ok.find(r => r.ref) || {}).ref;
+    const t = el('table', { class: 'cmp' }, el('tr', null, el('th', null, 'Key'), el('th', null, 'vs target'), el('th', null, ref ? 'since ' + fmtDate(ref.visit.date) : 'since tuning'), el('th', null, '')));
+    for (const r of rows) t.append(el('tr', null, el('th', null, nn(r.n)), el('td', null, r.miss ? 'skipped' : fmtC(r.c) + ' ' + fmtS(r.sg)), el('td', null, r.drift == null ? '–' : fmtC(r.drift) + ' ' + fmtS(r.dsig)), el('td', null, r.moved ? 'moved' : '')));
+    res.textContent = '';
+    res.append(el('p', { class: 'ccsum' }, inT + ' of ' + ok.length + ' keys within \u00b11.5 c of target' + (dr.length ? '; median change since the last tuning ' + fmtC(median(dr)) + ' c' : '') + (mv.length ? '; moved more than its uncertainty: ' + mv.map(r => nn(r.n)).join(', ') : '; no key moved more than its uncertainty') + '.'), t,
+      el('p', { class: 'note-s' }, 'Saved as a client check on this piano. Values are cents; \u00b1 is 1\u03c3. "Since" compares pitch with the last tuning\u2019s reading of the same key; a key is marked moved when the change is more than 2\u03c3 + 1 c.'));
+  }
   /* ================= Beat wave ================= */
   // The last 3 s of the band-passed partial as a filled min/max envelope, 10 ms per column, scrolling in real time.
   // A raw ring of 3.5 s is kept, so when the partial changes (a new note was read) the whole window is re-filtered at once
@@ -5236,6 +5400,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       renderAll(); renderSettings();
     });
     on('plainLow', 'change', e => { const p = piano(); if (!p) return; const v = +e.target.value; p.plainLow = v > 0 ? v : 0; DB.putPiano(p); updateCurve(); renderAll(); renderSettings(); });
+    on('ccStart', 'click', ccStart); on('ccStop', 'click', ccStop); on('ccSkip', 'click', () => ccAdvance(true));
+    on('ccMic', 'click', () => { const b = $('btnMic'); if (b) b.click(); setTimeout(renderCc, 400); });
     on('curveMethod', 'change', e => { S.curveMethod = e.target.value === 'iw' ? 'iw' : 'blend'; saveSettings(); updateCurve(); renderAll(); renderSettings(); });
     on('stretch', 'change', e => { S.stretch = e.target.value; saveSettings(); renderAll(); renderSettings(); });
     on('theme', 'change', e => { S.theme = e.target.value; saveSettings(); applyTheme(); relayout(); });
