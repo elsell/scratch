@@ -116,6 +116,7 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 #v-tune:not(.dbg) .dgrid{display:none}
 .banner{grid-area:banner;display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--prov);color:var(--prov);border-radius:var(--r);font:600 11px/1.2 var(--sans)}
 .banner .sp{flex:1}
+.banner.warn{border-color:var(--warn);color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent)}
 .stage{grid-area:stage;container:stage/size}
 .keys{grid-area:keys}
 .dgrid{grid-area:dgrid}
@@ -2423,6 +2424,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (o && typeof o === 'object') {
         if (isFinite(o.a4) && o.a4 >= 400 && o.a4 <= 480) S.a4 = +o.a4;
         if (['measured', 'none', 'light', 'medium'].includes(o.stretch)) S.stretch = o.stretch;
+        // 6.12: targets come from the piano's measured curve by default; a setting saved before that switches over once
+        if (!o.targetsV2) S.stretch = 'measured';
         if (['auto', 'light', 'dark'].includes(o.theme)) S.theme = o.theme;
         if (typeof o.pianoId === 'string') S.pianoId = o.pianoId;
         if (typeof o.hints === 'boolean') S.hints = o.hints;
@@ -2433,7 +2436,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     } catch (e) { /* storage blocked */ }
   }
   function saveSettings() {
-    try { localStorage.setItem(SKEY, JSON.stringify({ a4: S.a4, stretch: S.stretch, theme: S.theme, pianoId: S.pianoId, hints: S.hints, debug: S.debug, testBar: S.testBar, histMode: S.histMode })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(SKEY, JSON.stringify({ a4: S.a4, stretch: S.stretch, theme: S.theme, pianoId: S.pianoId, hints: S.hints, debug: S.debug, testBar: S.testBar, histMode: S.histMode, targetsV2: 1 })); } catch (e) { /* ignore */ }
   }
 
   /* ---------------- Storage (IndexedDB, falls back to memory) ---------------- */
@@ -3487,9 +3490,20 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function renderBanner() {
     const p = piano(), b = $('curveBanner');
     if (!b) return;
-    const show = S.stretch === 'measured' && !(p && p.curveLock);
+    // 6.12: targets that are not this piano's measured curve are always shown, in amber, with a one-tap fix
+    const off = S.stretch !== 'measured';
+    const show = off || !(p && p.curveLock);
     b.hidden = !show;
-    if (show) setT('curveBannerTxt', 'Tuning curve not locked (' + ((RT.model && RT.model.nMeas) || 0) + ' keys measured). Run the before pass so targets come from this piano.');
+    b.classList.toggle('warn', off);
+    const go = $('bannerGo');
+    if (off) {
+      const lbl = { none: 'equal temperament, no stretch', light: 'the light stretch table', medium: 'the medium stretch table' }[S.stretch] || S.stretch;
+      setT('curveBannerTxt', 'Targets: ' + lbl + ', not this piano\'s measured curve.');
+      if (go) { go.textContent = 'Use curve'; go.dataset.act = 'curve'; }
+    } else if (show) {
+      setT('curveBannerTxt', 'Tuning curve not locked (' + ((RT.model && RT.model.nMeas) || 0) + ' keys measured). Run the before pass so targets come from this piano.');
+      if (go) { go.textContent = 'Sweep'; go.dataset.act = 'sweep'; }
+    }
   }
   function renderSources() {
     const b = $('btnMic');
@@ -4570,6 +4584,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '6.12', id: '', at: '2026-12-21T11:40:10Z', items: [
+      'Targets now come from this piano\'s measured curve by default. A Targets setting saved before this build (such as equal temperament, no stretch) switches over to the measured curve once.',
+      'Tune: whenever the targets are not this piano\'s measured curve, an amber line at the top of the Tune screen says what they are, with Use curve to switch back in one tap.'] },
     { v: '6.11', id: '', at: '2026-12-21T11:23:31Z', items: [
       'Settings: Export this piano. Tap Prepare export, then Share: on an iPhone the share sheet opens, so you can save the files to Files or attach them in a Claude chat. It bundles every visit, every strike\'s readings and its audio clip into JSON text files of up to about 15 MB each. Nothing stored is changed or removed.',
       'Clips are no longer cut short: before, any faint sound after a strike (room noise sets one off about once a second) ended its clip, so many were under a second. Now only a real next strike ends it, and a clip saved at the first look is replaced by the whole ring when it ends.',
@@ -4888,7 +4905,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       RT.sgBuf = null;
       requestAnimationFrame(() => { sizeCanvases(); drawStatic(); });
     });
-    on('bannerGo', 'click', () => showTab('sweep'));
+    on('bannerGo', 'click', e => { if (e.currentTarget.dataset.act === 'curve') { S.stretch = 'measured'; saveSettings(); updateCurve(); renderAll(); if ($('stretch')) $('stretch').value = S.stretch; } else showTab('sweep'); });
 
     on('demoNote', 'change', e => { S.demo.note = clampKey(+e.target.value); if (S.tab === 'sweep') sweepJump(S.demo.note); });
     on('demoStrings', 'change', e => { S.demo.strings = Math.max(1, Math.min(3, +e.target.value || 3)); renderDemo(); });
