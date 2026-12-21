@@ -528,6 +528,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="fl"><span class="lbl">Test bar</span><select id="testBarOpt"><option value="1">Show test piano bar</option><option value="0">Hide</option></select></div>
     <div class="fl"><span class="lbl">Calibration and method</span><p class="note-s" id="calibInfo"></p></div>
     <div class="fl"><span class="lbl">Storage</span><p class="note-s" id="storageInfo"></p></div>
+    <div class="fl"><span class="lbl">Export this piano</span><div class="rowx"><button class="btn sm" id="exportBuild">Prepare export</button><button class="btn sm pri" id="exportShare" hidden>Share</button></div><p class="note-s" id="exportInfo"></p></div>
     <div class="fl"><span class="lbl">Curve</span><p class="note-s" id="curveInfo"></p></div>
   </div>
 </dialog>
@@ -2626,8 +2627,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   // Clip of one strike: from 10 ms before the onset (5 ms fade-in) to the next onset or the segment end (60 ms fade-out).
   function makeClip(x, sr, info) {
     const pre = (info && info.preRoll) || 0, s0 = Math.max(0, pre - Math.round(0.01 * sr));
-    let e1 = x.length;
-    if (info && info.nextOnset) e1 = Math.min(e1, info.nextOnset - Math.round(0.005 * sr));
+    // The clip ends at the next real strike (a strong onset) or the segment's end. Before 6.11 it ended at ANY next
+    // onset, and room noise sets off weak onsets about once a second, so many clips were cut short.
+    let e1 = x.length, endBy = 'ring';
+    const cut = info && info.beatEnd != null ? info.beatEnd : null;
+    if (cut != null && cut - Math.round(0.005 * sr) < e1) { e1 = cut - Math.round(0.005 * sr); endBy = 'next strike'; }
     e1 = Math.max(s0 + Math.round(0.2 * sr), Math.min(e1, s0 + Math.round(2.6 * sr)));
     const y = x.slice(s0, Math.min(x.length, e1)), fi = Math.round(0.005 * sr), fo = Math.min(Math.round(0.06 * sr), y.length >> 1);
     for (let i = 0; i < fi && i < y.length; i++) y[i] *= i / fi;
@@ -2641,7 +2645,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       const v = half ? (x[2 * i] + x[2 * i + 1]) / 2 : x[i];
       out[i] = Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
     }
-    return { buf: out.buffer, sr: half ? sr / 2 : sr };
+    // quality: how long it rings, how loud, clipped or not (a clip under 1.2 s or clipped is not a clean strike-and-ring)
+    let pk = 0; for (let i = 0; i < n; i++) { const a = Math.abs(x[i]); if (a > pk) pk = a; }
+    const dur = n / sr, q = { dur: +dur.toFixed(2), peak: +pk.toFixed(4), endBy, stage: info && info.stage || '' };
+    q.ok = dur >= 1.2 && pk < 0.98 && pk > 0.002;
+    q.why = q.ok ? '' : [dur < 1.2 ? 'short (' + dur.toFixed(2) + ' s, ended by ' + (info && info.stage === 'early' ? 'the first look' : endBy) + ')' : '', pk >= 0.98 ? 'clipped' : '', pk <= 0.002 ? 'very quiet' : ''].filter(Boolean).join(', ');
+    return { buf: out.buffer, sr: half ? sr / 2 : sr, q };
   }
   // partials and B of a strike (x starts info.preRoll samples before the onset)
   function measureStrike(x, sr, info, r) {
@@ -2663,7 +2672,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const rr = {};
     for (const k of R_FIELDS) if (k in r) rr[k] = r[k];
     const clip = makeClip(x, sr, info);
-    const rec = { id: id || uid(), pianoId: p.id, visitId: v.id, note: r.note, t: t || Date.now(), r: rr, sr: clip.sr, clip: clip.buf,
+    const rec = { id: id || uid(), pianoId: p.id, visitId: v.id, note: r.note, t: t || Date.now(), r: rr, sr: clip.sr, clip: clip.buf, clipQ: clip.q,
       parts: inh ? inh.parts.slice(0, 40).map(q => [q.k, +q.f.toFixed(3), +q.db.toFixed(1), +q.harm.toFixed(2), q.used ? 1 : 0]) : null };
     const meta = Object.assign({}, rec); delete meta.clip;
     RT.strikes.push(meta);
@@ -2675,14 +2684,15 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   async function updateStrikeFinal(id, x, sr, rf, info) {
     const meta = RT.strikes.find(s => s.id === id);
     if (!meta) return;
-    for (const k of ['depth', 'rate', 'frac', 'clean', 'beatDur', 'spreadCents']) if (k in rf) meta.r[k] = rf[k];
-    const sg = Math.hypot(meta.r.centsSigma || 0.3, rf.centsSigma || 0.3);
-    if (isFinite(rf.cents) && Math.abs(rf.cents - meta.r.cents) > 2 * sg) for (const k of ['cents', 'centsSigma', 'freq']) if (k in rf) meta.r[k] = rf[k];
-    meta.r.stage = 'final';
+    if (rf) for (const k of ['depth', 'rate', 'frac', 'clean', 'beatDur', 'spreadCents']) if (k in rf) meta.r[k] = rf[k];
+    if (rf) { const sg = Math.hypot(meta.r.centsSigma || 0.3, rf.centsSigma || 0.3);
+      if (isFinite(rf.cents) && Math.abs(rf.cents - meta.r.cents) > 2 * sg) for (const k of ['cents', 'centsSigma', 'freq']) if (k in rf) meta.r[k] = rf[k];
+      meta.r.stage = 'final'; }
     const clip = makeClip(x, sr, info);
     const ab = await DB.getClip(id);
     if (!ab) return;
     RT.clipCache.delete(id);
+    meta.clipQ = clip.q;
     await DB.putStrike(Object.assign({}, meta, { sr: clip.sr, clip: clip.buf }));
   }
   // Keep at most 8 strikes per note per visit: always keep the first and the best, drop the worst of the rest.
@@ -2843,7 +2853,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     RT.early.delete(info.onset);
     let rf = null;
     try { rf = E.analyzeStrike(x, sr, info, { a4: S.a4, stretch: S.stretch, lock: ent.note }); } catch (e) { rf = null; }
-    if (!(rf && rf.ok)) return;
+    if (!(rf && rf.ok)) { if (ent.id) updateStrikeFinal(ent.id, x, sr, null, info).catch(e => storageWarn(e)); return; } // keep the whole ring as the clip
     RT.uni = unisonVerdict(ent.uniBefore, rf);
     if (RT.disp && RT.disp.r && RT.disp.note === ent.note) {
       const up = { depth: rf.depth, rate: rf.rate, frac: rf.frac, beatDur: rf.beatDur, clean: rf.clean };
@@ -4560,6 +4570,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '6.11', id: '', at: '2026-12-21T11:23:31Z', items: [
+      'Settings: Export this piano. Tap Prepare export, then Share: on an iPhone the share sheet opens, so you can save the files to Files or attach them in a Claude chat. It bundles every visit, every strike\'s readings and its audio clip into JSON text files of up to about 15 MB each. Nothing stored is changed or removed.',
+      'Clips are no longer cut short: before, any faint sound after a strike (room noise sets one off about once a second) ended its clip, so many were under a second. Now only a real next strike ends it, and a clip saved at the first look is replaced by the whole ring when it ends.',
+      'Every clip now carries a clean check (how long it rings, clipped, very quiet). Clips saved before this build are checked when you export, and the not-clean ones are counted on the export line.'] },
     { v: '6.10', id: '', at: '2026-12-19T11:39:43Z', items: [
       'Tune: letting go of the key no longer moves the number. When the damper stops the strings, the app goes back to the last reading taken before the sound started to fall and holds it (test notes: the shown value moves 0.00 c at the median after release, at most 1 c; 6.9 moved up to 1.9 c).',
       'Tune: while a key is being followed, the reading of the whole ring, which often finishes just as you let go, no longer replaces the number on screen. It is still saved with the strike.',
@@ -4630,6 +4644,76 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     });
     if (x) x.addEventListener('click', () => closeSheet('newsSheet'));
     renderNewsDot();
+  }
+  /* ---------------- Export: a piano's visits, every strike's readings and its audio clip ---------------- */
+  // Two taps, because iOS only opens the share sheet straight from a tap: the first builds the files (reading
+  // IndexedDB takes a moment), the second shares them. Nothing stored is changed or removed.
+  // Format (etd-export v1), one or more JSON text files of at most about 15 MB each (text, so chat apps take them):
+  //   { format: 'etd-export', version: 1, part, parts, app, exportedAt, settings: {a4, stretch}, piano: {...},
+  //     strikes: [ { id, visitId, note, t, r: {readings}, parts, clipSr, clipQ: {dur, peak, ok, why, endBy?, legacy?},
+  //                  clip: base64 of little-endian Int16 PCM } ] }
+  // The clip starts 10 ms before the onset (5 ms fade-in) and runs to the next onset or 2.6 s; clipSr is usually 24000.
+  const EXP = { files: null, busy: false };
+  function b64(buf) {
+    const u = new Uint8Array(buf); let s = '';
+    for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  // quality of a clip saved before 6.11 (no stored check): length and peak from the samples
+  function clipQuality(buf, sr) {
+    if (!buf) return { ok: false, why: 'no audio', legacy: true };
+    const a = new Int16Array(buf), n = a.length; let pk = 0; for (let i = 0; i < n; i++) { const v = Math.abs(a[i]); if (v > pk) pk = v; }
+    const dur = n / (sr || 24000), peak = pk / 32767, ok = dur >= 1.2 && peak < 0.98 && peak > 0.002;
+    return { dur: +dur.toFixed(2), peak: +peak.toFixed(4), ok, why: ok ? '' : [dur < 1.2 ? 'short (' + dur.toFixed(2) + ' s)' : '', peak >= 0.98 ? 'clipped' : '', peak <= 0.002 ? 'very quiet' : ''].filter(Boolean).join(', '), legacy: true };
+  }
+  async function exportBuild() {
+    const p = piano(); if (!p || EXP.busy) return;
+    EXP.busy = true; EXP.files = null; renderExport('Reading this piano\'s strikes…');
+    try {
+      let recs = [];
+      if (DB.idb) recs = (await DB.req('strikes', 'readonly', s => s.index('pianoId').getAll(p.id))) || [];
+      const have = new Set(recs.map(r => r.id));
+      for (const m of RT.strikes) if (m.pianoId === p.id && !have.has(m.id)) { const clip = await DB.getClip(m.id); recs.push(Object.assign({}, m, { clip })); }
+      recs.sort((a, b) => a.t - b.t);
+      const head = { format: 'etd-export', version: 1, app: (typeof NEWS !== 'undefined' && NEWS[0] ? NEWS[0].v : ''), exportedAt: new Date().toISOString(),
+        settings: { a4: S.a4, stretch: S.stretch }, piano: p };
+      const LIMIT = 15e6, files = []; let cur = [], size = 0;
+      const flush = () => { if (cur.length || !files.length) files.push(cur); cur = []; size = 0; };
+      for (const r of recs) {
+        const o = { id: r.id, visitId: r.visitId, note: r.note, t: r.t, r: r.r, parts: r.parts || null, clipSr: r.sr || null, clipQ: r.clipQ || clipQuality(r.clip, r.sr), clip: r.clip ? b64(r.clip) : null };
+        const len = (o.clip ? o.clip.length : 0) + 2000;
+        if (size + len > LIMIT && cur.length) flush();
+        cur.push(o); size += len;
+      }
+      flush();
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-'), base = (p.name || 'piano').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'piano';
+      EXP.files = files.map((list, i) => {
+        const txt = JSON.stringify(Object.assign({}, head, { part: i + 1, parts: files.length, strikes: list }));
+        return new File([txt], `etd-${base}-${stamp}${files.length > 1 ? '-part' + (i + 1) + 'of' + files.length : ''}.json`, { type: 'application/json' });
+      });
+      EXP.count = recs.length; EXP.withClip = recs.filter(r => r.clip).length; EXP.short = recs.filter(r => r.clip && !(r.clipQ || clipQuality(r.clip, r.sr)).ok).length;
+      EXP.visits = new Set(recs.map(r => r.visitId)).size;
+      EXP.bytes = EXP.files.reduce((s, f) => s + f.size, 0);
+      renderExport();
+    } catch (e) { renderExport('Export failed: ' + (e && e.message || e)); }
+    EXP.busy = false;
+  }
+  async function exportShare() {
+    const fs = EXP.files; if (!fs || !fs.length) return;
+    try {
+      if (navigator.canShare && navigator.canShare({ files: fs })) { await navigator.share({ files: fs, title: 'Piano tuner export' }); renderExport('Shared.'); return; }
+    } catch (e) { if (e && e.name === 'AbortError') { renderExport(); return; } }
+    // no share sheet here (a desktop browser, or the page inside a frame): download each file instead
+    for (const f of fs) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+    renderExport('Downloaded ' + fs.length + (fs.length > 1 ? ' files.' : ' file.'));
+  }
+  function renderExport(msg) {
+    const b1 = $('exportBuild'), b2 = $('exportShare'), t = $('exportInfo'); if (!b1) return;
+    b2.hidden = !EXP.files;
+    if (EXP.files) b2.textContent = 'Share ' + EXP.files.length + (EXP.files.length > 1 ? ' files' : ' file') + ' (' + (EXP.bytes / 1e6).toFixed(1) + ' MB)';
+    b1.textContent = EXP.files ? 'Prepare again' : 'Prepare export';
+    const p = piano();
+    setT('exportInfo', msg || (EXP.files ? EXP.count + ' strikes from ' + EXP.visits + (EXP.visits === 1 ? ' visit' : ' visits') + ', ' + EXP.withClip + ' with audio' + (EXP.short ? ' (' + EXP.short + ' marked not clean: short, clipped or very quiet)' : '') + '. Tap Share, then save to Files or attach in Claude.' : 'Bundles ' + (p ? p.name : 'this piano') + "'s visits, every strike's readings and its audio clip into JSON files you can attach in a chat. Nothing is removed."));
   }
   /* ================= Beat wave ================= */
   // The last 3 s of the band-passed partial as a filled min/max envelope, 10 ms per column, scrolling in real time.
@@ -4870,7 +4954,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     });
 
     // settings
-    on('btnSettings', 'click', () => openSheet('settingsSheet'));
+    on('btnSettings', 'click', () => { EXP.files = null; openSheet('settingsSheet'); renderExport(); });
+    on('exportBuild', 'click', () => exportBuild());
+    on('exportShare', 'click', () => exportShare());
     initNews();
     on('settingsX', 'click', () => closeSheet('settingsSheet'));
     on('pianoRename', 'click', async () => {
