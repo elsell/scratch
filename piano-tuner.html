@@ -108,8 +108,11 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 #v-tune{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto minmax(96px,25%);grid-template-areas:"banner" "stage" "keys" "hist"}
 #v-tune.dbg{grid-template-rows:auto minmax(150px,34%) auto minmax(0,1fr);grid-template-areas:"banner" "stage" "keys" "dgrid"}
 #v-tune .hist{grid-area:hist}
-#v-tune .hist[data-m=curve] .list,#v-tune .hist[data-m=key] #tuneCurveBox{display:none}
+#v-tune .hist[data-m=curve] .list,#v-tune .hist[data-m=time] .list,#v-tune .hist[data-m=key] #tuneCurveBox{display:none}
+#v-tune .hist .row.flag{color:var(--prov)}
 #v-tune .hist .ph{gap:6px}
+#v-tune .hist .ph .seg{flex:none}
+#v-tune .hist .ph #histSub{min-width:0;flex:1 1 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .seg.sm>button{min-height:24px;padding:0 7px;font-size:10px}
 #tuneCurve{cursor:pointer;touch-action:manipulation}
 #v-tune.dbg .hist{display:none}
@@ -182,6 +185,7 @@ table.cmp{border-collapse:collapse;font:10px/1.3 var(--mono);margin:6px 0;width:
 .kbsvg .miss.w{fill:var(--s2)}.kbsvg .miss.b{fill:var(--s2)}
 .kbsvg .sel{stroke:var(--tx);stroke-width:1.6}
 .kbsvg .chk.w,.kbsvg .chk.b{fill:var(--prov);stroke:var(--tx);stroke-width:1.4}
+.kbsvg circle{fill:var(--prov)}
 .kbsvg .cur{stroke:var(--prov);stroke-width:2.2}
 .kbsvg .has{opacity:1}
 .kbsvg circle{fill:var(--tx)}
@@ -417,7 +421,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <svg class="kbsvg" id="kb" role="img" aria-label="Keys measured this visit"></svg>
   </div>
   <div class="pn hist" data-m="curve">
-    <div class="ph"><div class="seg sm" id="histMode" role="tablist" aria-label="Panel"><button data-m="curve" role="tab">Curve</button><button data-m="key" role="tab">Key</button></div><span class="lbl" id="histTitle">Key</span><span class="v" id="histSub"></span><span class="sp"></span><button class="btn sm" id="cardLock">Lock key</button></div>
+    <div class="ph"><div class="seg sm" id="histMode" role="tablist" aria-label="Panel"><button data-m="curve" role="tab">Curve</button><button data-m="key" role="tab">Key</button><button data-m="time" role="tab">Time</button></div><span class="lbl" id="histTitle">Key</span><span class="v" id="histSub"></span><span class="sp"></span><button class="btn sm" id="cardLock">Lock key</button></div>
     <div class="pb" id="tuneCurveBox"><canvas class="fill" id="tuneCurve" aria-label="Tuning curve: each key's latest reading against this piano's target curve. Tap a dot to select its key."></canvas></div>
     <div class="list" id="histList"></div>
   </div>
@@ -2530,7 +2534,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         if (typeof o.hints === 'boolean') S.hints = o.hints;
         if (typeof o.testBar === 'boolean') S.testBar = o.testBar;
         if (typeof o.debug === 'boolean') S.debug = o.debug;
-        if (o.histMode === 'key' || o.histMode === 'curve') S.histMode = o.histMode;
+        if (o.histMode === 'key' || o.histMode === 'curve' || o.histMode === 'time') S.histMode = o.histMode;
         if (o.waveMode === 'trace' || o.waveMode === 'beat') S.waveMode = o.waveMode;
         if (o.curveMethod === 'blend' || o.curveMethod === 'iw') S.curveMethod = o.curveMethod;
       }
@@ -3653,9 +3657,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function renderKeyboard() {
     const sum = noteSummary(curVisitId()), pendN = RT.pending ? RT.pending.note : 0;
     paintKb(RT.kbTune, n => ((n === pendN && !sum.has(n) ? 'prov' : sum.has(n) ? noteState(sum.get(n)) : '') + (n === S.sel ? ' sel' : '')).trim());
-    if (RT.kbTune) for (let n = 1; n <= 88; n++) { const s = sum.get(n), x = s && (s.after || s.before); RT.kbTune.dots[n].style.display = x && RT.uni && false ? '' : 'none'; }
+    // 6.16: a dot on each key flagged from the last tuning (slow, revisited, or left off)
+    const fl = tlCtx().flags;
+    if (RT.kbTune) for (let n = 1; n <= 88; n++) { const on = fl.has(n), dt = RT.kbTune.dots[n]; if (dt && (dt.style.display === 'none') === on) dt.style.display = on ? '' : 'none'; }
     let good = 0; for (const s of sum.values()) if (noteState(s) === 'good') good++;
-    setT('kbSummary', sum.size + '/88 measured · ' + good + ' ≤1.5c');
+    setT('kbSummary', sum.size + '/88 measured · ' + good + ' ≤1.5c' + (fl.size ? ' · ' + fl.size + ' flagged' : ''));
   }
   function selectNote(n, fromKey) {
     S.sel = clampKey(n);
@@ -3670,11 +3676,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const hp = document.querySelector('#v-tune .hist');
     if (hp && hp.getAttribute('data-m') !== S.histMode) { hp.setAttribute('data-m', S.histMode); for (const b of document.querySelectorAll('#histMode [data-m]')) { const on = b.getAttribute('data-m') === S.histMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); } }
     if (S.histMode === 'curve') drawTuneCurve();
+    else if (S.histMode === 'time') drawTimeChart();
     else setT('histSub', tHz.toFixed(2) + ' Hz · k' + E.measurePartial(n) + (B ? ' · B ' + B.toExponential(1) + (mk ? ' ±' + Math.round(100 * (Math.exp(mk.lnSig) - 1)) + '%' : ' est') : ''));
     const lb = $('cardLock');
     if (lb) { lb.textContent = S.lock === n ? 'Unlock' : 'Lock ' + nn(n); lb.classList.toggle('on', S.lock === n); }
     const ul = $('histList'); if (!ul) return;
     ul.textContent = '';
+    { const X0 = tlCtx(), a = X0.now.keys.get(n), b = X0.prev && X0.prev.keys.get(n), fl = X0.flags.get(n);
+      if (a || b) ul.append(el('div', { class: 'row' + (fl ? ' flag' : '') }, el('span', { class: 't' }, 'time'), el('span', null, (a ? 'this visit ' + fmtSec(a.time) + (a.eps > 1 ? ', ' + (a.eps - 1) + ' revisit' + (a.eps > 2 ? 's' : '') : '') : 'not tuned yet this visit') + (b ? ' · last visit ' + fmtSec(b.time) + (b.eps > 1 ? ', ' + (b.eps - 1) + ' revisit' + (b.eps > 2 ? 's' : '') : '') + (fl ? ' · flagged: ' + fl : '') : '')), el('span'), el('span'))); }
     const s = noteSummary(curVisitId()).get(n);
     if (!s) { ul.append(el('div', { class: 'row dim' }, el('span', { class: 't' }, '—'), el('span', null, 'no strikes on this key in this visit'), el('span'), el('span'))); return; }
     for (const st of s.list.slice().reverse()) {
@@ -4714,7 +4723,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (n >= 1 && n <= 88) selectNote(n, true);
   }
   function setHistMode(m) {
-    S.histMode = m === 'key' ? 'key' : 'curve';
+    S.histMode = m === 'key' || m === 'time' ? m : 'curve';
     const hp = document.querySelector('#v-tune .hist'); if (hp) hp.setAttribute('data-m', S.histMode);
     for (const b of document.querySelectorAll('#histMode [data-m]')) { const on = b.getAttribute('data-m') === S.histMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); }
     saveSettings();
@@ -4722,6 +4731,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '6.16', id: '', at: '2026-12-21T13:00:00Z', items: [
+      'Tune: a Time panel (beside Curve and Key) shows how long each key took this visit, as a bar coloured by where it ended, with a tick for each time you came back to it. Last visit\'s times are drawn as outlines, and the header gives the total, the median per key and how many keys you revisited.',
+      'Time is counted from the readings on Tune: from the first to the last reading of each unbroken run on a key, plus 2 s for the last ring. A pause over 2 minutes counts as 2 s. The log is kept with the visit, so it is in the export too.',
+      'Next visit, keys that were slow last time (over twice the median and over a minute), revisited twice or more, or left more than 1.5 c off get a dot on the Visit keyboard. The Key panel says why, with last visit\'s time for that key.'] },
     { v: '6.15', id: '', at: '2026-12-21T12:40:00Z', items: [
       'Client: Self-check. It lights up 9 keys one at a time (C1 to C7, with A3, middle C and A4), says where each one is in plain words, and reads each strike at the lit key. A key that is not heard clearly is asked for again, up to 3 times. Works in Show client mode, so a client can do it on their own.',
       'The check is saved as its own visit, marked client check, so it never mixes with your tuning visits. Its result: each key against this piano\'s targets, and its pitch change since the last tuning\'s reading of the same key, each with 1\u03c3. A key is marked moved when the change is more than 2\u03c3 + 1 c.'] },
@@ -4926,7 +4939,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (!d || !d.note) return;
     if (d.note !== TR.note) { TR.note = d.note; TR.pts = []; TR.dots = []; }
     const has = d.cents != null && isFinite(d.cents);
-    if (d !== TR.lastD) { TR.lastD = d; if (d.final && has) TR.dots.push({ t: ts, c: d.cents, s: curSig() || 0 }); }
+    const isNew = d !== TR.lastD;
+    if (isNew) { TR.lastD = d; if (d.final && has) TR.dots.push({ t: ts, c: d.cents, s: curSig() || 0 }); }
+    if (typeof tlTick === 'function') tlTick(d, isNew);
     const live = has && ((d.live && !d.final) || (d.follow === 'live' && RT.follow && performance.now() - RT.follow.liveAt < 400));
     const last = TR.pts[TR.pts.length - 1];
     if (live && (!last || ts - last.t > 15)) TR.pts.push({ t: ts, c: d.cents, s: d.fsig || 0 });
@@ -5136,6 +5151,90 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     res.append(el('p', { class: 'ccsum' }, inT + ' of ' + ok.length + ' keys within \u00b11.5 c of target' + (dr.length ? '; median change since the last tuning ' + fmtC(median(dr)) + ' c' : '') + (mv.length ? '; moved more than its uncertainty: ' + mv.map(r => nn(r.n)).join(', ') : '; no key moved more than its uncertainty') + '.'), t,
       el('p', { class: 'note-s' }, 'Saved as a client check on this piano. Values are cents; \u00b1 is 1\u03c3. "Since" compares pitch with the last tuning\u2019s reading of the same key; a key is marked moved when the change is more than 2\u03c3 + 1 c.'));
   }
+  /* ================= 6.16: per-key tuning time and revisits ================= */
+  // Every reading shown on Tune (a logged strike, a follow-mode strike, and the live pin reading every 2 s) is kept on
+  // the visit as [key, seconds since the visit's first reading, cents × 10]. From that log: an episode is an unbroken
+  // run of readings on one key; its time is from its first to its last reading plus 2 s for the last ring, with any
+  // pause over 2 minutes counted as 2 s; revisits = episodes − 1; the key's end state is its last reading.
+  // Next visit, keys that were slow last time (over twice the median and over 60 s), revisited twice or more, or left
+  // more than 1.5 c off are flagged with a dot on the Visit keyboard and listed on the Time panel.
+  const TL = { lastNote: 0, lastAt: 0, lastLive: 0, dirty: false, saveAt: 0 };
+  function tlVisit() { const v = curVisit(); return v && v.kind !== 'client' ? v : null; }
+  function tlAdd(n, c, live) {
+    const v = tlVisit(), p = piano(); if (!v || !p || !(n >= 1) || c == null || !isFinite(c) || RT.cc) return;
+    const now = Date.now();
+    if (!v.tl) { v.tl = []; v.tl0 = now; }
+    const t = Math.round((now - v.tl0) / 100) / 10, last = v.tl[v.tl.length - 1], cv = Math.round(c * 10);
+    if (last && last[0] === n && t - last[1] < (live ? 2 : 0.6)) { if (!live) last[2] = cv; else return; } // the same strike read again (first look, full ring)
+    else v.tl.push([n, t, cv]);
+    TL.dirty = true;
+    if (now - TL.saveAt > 5000) tlSave();
+  }
+  function tlSave() { const p = piano(); if (!TL.dirty || !p) return; TL.dirty = false; TL.saveAt = Date.now(); try { DB.putPiano(p); } catch (e) { /* ignore */ } }
+  function tlTick(d, isNew) {
+    if (S.tab !== 'tune' || !d || !d.note || d.prov) return;
+    if (isNew && d.final) tlAdd(d.note, d.cents, false);
+    else if (d.follow === 'live' && RT.follow && performance.now() - RT.follow.liveAt < 400) tlAdd(d.note, d.cents, true);
+  }
+  function tlStats(v) {
+    const out = new Map();
+    if (!v || !v.tl || !v.tl.length) return { keys: out, total: 0, med: 0, rev: 0 };
+    let ep = null;
+    const close = () => { if (!ep) return; const k = out.get(ep.n) || { n: ep.n, time: 0, eps: 0, end: null, strikes: 0 }; k.time += ep.dur + 2; k.eps++; k.end = ep.end; k.strikes += ep.k; out.set(ep.n, k); };
+    for (const [n, t, cv] of v.tl) {
+      if (!ep || ep.n !== n) { close(); ep = { n, t0: t, last: t, dur: 0, end: cv / 10, k: 0 }; }
+      const gap = t - ep.last; ep.dur += gap > 120 ? 2 : gap; ep.last = t; ep.end = cv / 10; ep.k++;
+    }
+    close();
+    const times = Array.from(out.values()).map(k => k.time).sort((a, b) => a - b);
+    const med = times.length ? times[times.length >> 1] : 0;
+    let total = 0, rev = 0; for (const k of out.values()) { total += k.time; if (k.eps > 1) rev++; }
+    return { keys: out, total, med, rev };
+  }
+  function tlFlagged(st) {
+    const f = new Map();
+    for (const k of st.keys.values()) {
+      const why = [];
+      if (k.time > Math.max(60, 2 * st.med)) why.push(fmtSec(k.time));
+      if (k.eps >= 3) why.push((k.eps - 1) + ' revisits');
+      if (k.end != null && Math.abs(k.end) > 1.5) why.push('left ' + fmtC(k.end) + ' c');
+      if (why.length) f.set(k.n, why.join(', '));
+    }
+    return f;
+  }
+  const fmtSec = s => (s >= 60 ? Math.floor(s / 60) + ' min ' + String(Math.round(s % 60)).padStart(2, '0') + ' s' : Math.round(s) + ' s');
+  // the tuning visit before the current one that has a time log
+  function tlPrev() {
+    const p = piano(), cur = tlVisit(); if (!p || !cur) return null;
+    const i0 = p.visits.indexOf(cur);
+    for (let i = i0 - 1; i >= 0; i--) { const v = p.visits[i]; if (v.kind !== 'client' && v.tl && v.tl.length) return v; }
+    return null;
+  }
+  function tlCtx() {
+    const now = tlStats(tlVisit()), pv = tlPrev(), prev = pv ? tlStats(pv) : null;
+    return { now, prev, pv, flags: prev ? tlFlagged(prev) : new Map() };
+  }
+  function drawTimeChart() {
+    const X0 = tlCtx(), st = X0.now, pr = X0.prev;
+    let mx = 30; for (const k of st.keys.values()) mx = Math.max(mx, k.time); if (pr) for (const k of pr.keys.values()) mx = Math.max(mx, k.time);
+    mx = Math.min(600, mx);
+    const stp = mx > 240 ? 120 : mx > 90 ? 60 : 30, yt = []; for (let v = 0; v <= mx + 1e-9; v += stp) yt.push(v);
+    const P = plot('tuneCurve', { x0: 0.5, x1: 88.5, y0: 0, y1: Math.ceil(mx / stp) * stp, yt, yf: v => (v >= 60 ? v / 60 + 'm' : v + 's'), xt: KEY_TICKS, xf: keyLbl, padL: 30 });
+    RT.tcP = P ? { L: P.L / P.d, R: P.R / P.d, w: P.w / P.d } : null;
+    setT('histSub', st.keys.size ? fmtSec(st.total) + ' · ' + st.keys.size + ' keys' : 'no keys yet');
+    if (!P) return;
+    const hs = (st.keys.size ? 'median ' + fmtSec(st.med) + ' per key · ' + st.rev + ' revisited' : 'time per key appears as you tune') + (X0.flags.size ? ' · ' + X0.flags.size + ' flagged from ' + fmtDate(X0.pv.date) : '') + (pr ? ' · outlines: last visit' : '');
+    P.g.fillStyle = P.C.muted; P.g.textAlign = 'left'; P.g.textBaseline = 'top'; P.g.fillText(hs, P.L + 4 * P.d, P.T + 2 * P.d);
+    const g = P.g, d = P.d, bw = Math.max(1, (P.X(2) - P.X(1)) * 0.7), y0 = P.Y(0);
+    if (pr) for (const k of pr.keys.values()) { const x = P.X(k.n); g.strokeStyle = P.C.muted; g.lineWidth = d; g.strokeRect(x - bw / 2, P.Y(Math.min(mx, k.time)), bw, y0 - P.Y(Math.min(mx, k.time))); }
+    for (const k of st.keys.values()) {
+      const x = P.X(k.n), a = k.end == null ? 9 : Math.abs(k.end), col = a <= 1.5 ? P.C.good : a <= 5 ? P.C.near : P.C.off, y = P.Y(Math.min(mx, k.time));
+      g.fillStyle = col; g.fillRect(x - bw / 2, y, bw, y0 - y);
+      for (let e = 1; e < k.eps; e++) { g.fillStyle = P.C.text; g.fillRect(x - bw / 2, y - (2 + 3 * e) * d, bw, 1.5 * d); } // one tick per revisit
+      if (k.n === S.sel) { g.strokeStyle = P.C.text; g.lineWidth = 1.5 * d; g.strokeRect(x - bw / 2 - d, y - d, bw + 2 * d, y0 - y + d); }
+    }
+    for (const [n] of X0.flags) { g.fillStyle = P.C.prov; g.beginPath(); g.arc(P.X(n), P.Y(0) - 3 * d, 2.5 * d, 0, 7); g.fill(); }
+  }
   /* ================= Beat wave ================= */
   // The last 3 s of the band-passed partial as a filled min/max envelope, 10 ms per column, scrolling in real time.
   // A raw ring of 3.5 s is kept, so when the partial changes (a new note was read) the whole window is re-filtered at once
@@ -5242,6 +5341,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         drawLive();
         // the curve panel: live while a key is followed, otherwise a few times a second (new readings, resize)
         if (!S.debug && S.histMode === 'curve' && ts - (RT.tcTick || 0) > (RT.follow ? 90 : 400)) { RT.tcTick = ts; drawTuneCurve(); }
+        if (!S.debug && S.histMode === 'time' && ts - (RT.tcTick || 0) > 1000) { RT.tcTick = ts; drawTimeChart(); }
       } else if (S.tab === 'check') {
         const sug = currentSug();
         drawBeatWave('checkWave', { expect: sug ? sug.expect : 0 });
@@ -5400,6 +5500,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       renderAll(); renderSettings();
     });
     on('plainLow', 'change', e => { const p = piano(); if (!p) return; const v = +e.target.value; p.plainLow = v > 0 ? v : 0; DB.putPiano(p); updateCurve(); renderAll(); renderSettings(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) tlSave(); });
+    window.addEventListener('pagehide', () => tlSave());
     on('ccStart', 'click', ccStart); on('ccStop', 'click', ccStop); on('ccSkip', 'click', () => ccAdvance(true));
     on('ccMic', 'click', () => { const b = $('btnMic'); if (b) b.click(); setTimeout(renderCc, 400); });
     on('curveMethod', 'change', e => { S.curveMethod = e.target.value === 'iw' ? 'iw' : 'blend'; saveSettings(); updateCurve(); renderAll(); renderSettings(); });
