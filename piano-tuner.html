@@ -4666,6 +4666,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const dur = n / (sr || 24000), peak = pk / 32767, ok = dur >= 1.2 && peak < 0.98 && peak > 0.002;
     return { dur: +dur.toFixed(2), peak: +peak.toFixed(4), ok, why: ok ? '' : [dur < 1.2 ? 'short (' + dur.toFixed(2) + ' s)' : '', peak >= 0.98 ? 'clipped' : '', peak <= 0.002 ? 'very quiet' : ''].filter(Boolean).join(', '), legacy: true };
   }
+  // the Claude page viewer's save, looked up once in the background (null outside it)
+  try { if (window.claude && typeof window.claude.use === 'function') EXP.dl = window.claude.use('downloads').catch(() => null); } catch (e) { EXP.dl = null; }
   async function exportBuild() {
     const p = piano(); if (!p || EXP.busy) return;
     EXP.busy = true; EXP.files = null; renderExport('Reading this piano\'s strikes…');
@@ -4703,7 +4705,17 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     try {
       if (navigator.canShare && navigator.canShare({ files: fs })) { await navigator.share({ files: fs, title: 'Piano tuner export' }); renderExport('Shared.'); return; }
     } catch (e) { if (e && e.name === 'AbortError') { renderExport(); return; } }
-    // no share sheet here (a desktop browser, or the page inside a frame): download each file instead
+    // inside the Claude app's page viewer: its own save (a confirmation, then a download or the iOS share sheet)
+    const dl = EXP.dl ? await EXP.dl : null;
+    if (dl) {
+      let n = 0;
+      for (const f of fs) {
+        try { await dl.save({ filename: f.name, data: f }); n++; }
+        catch (e) { const c = e && e.code; renderExport(c === 'declined' ? 'Not saved.' : c === 'rate_limited' ? 'One moment, then tap Share again.' : c === 'host_unavailable' ? 'This app can\'t save files: open the page in Safari or on a computer.' : 'Saving failed (' + (c || 'error') + ').'); if (c !== 'rate_limited') return; return; }
+      }
+      renderExport('Saved ' + n + (n > 1 ? ' files.' : ' file.')); return;
+    }
+    // no share sheet here (a desktop browser): download each file instead
     for (const f of fs) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
     renderExport('Downloaded ' + fs.length + (fs.length > 1 ? ' files.' : ' file.'));
   }
