@@ -280,6 +280,33 @@ table.cmp{border-collapse:collapse;font:10px/1.3 var(--mono);margin:6px 0;width:
 .ccnote{font:700 clamp(48px,16vh,120px)/1 var(--sans)}
 .ccnote.done{font-size:clamp(28px,6vh,44px)}
 .cckb .lit{fill:var(--prov);stroke:var(--prov)}
+.cappanel{position:fixed;inset:0;z-index:40;background:var(--bg);color:var(--tx);display:flex;flex-direction:column;overflow:hidden}
+.cappanel[hidden]{display:none}
+.caphead{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.caphead .sp,.caprunhead .sp,.capsess .sp{flex:1}
+.caphead .v{font:11px var(--mono);color:var(--tx3)}
+.capbody{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+.capsess{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font:12px/1.3 var(--mono);color:var(--tx2)}
+.capst{display:flex;gap:6px;align-items:center}
+.caprow{display:grid;grid-template-columns:1fr auto auto;gap:4px 10px;align-items:center;border:1px solid var(--line);border-radius:var(--r);padding:6px 8px;background:var(--s1)}
+.caprow.done{opacity:.7}
+.caprow .cpt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.caprow .cpm{font:11px var(--mono);color:var(--tx3)}
+.caprow .cpw{font:11px/1.3 var(--sans);color:var(--tx2)}
+.caprow .cps{font:11px var(--mono);color:var(--tx2);white-space:nowrap}
+.capruns{align-items:center;text-align:center}
+.caprunhead{display:flex;width:100%;align-items:center;gap:8px;font:12px var(--mono);color:var(--tx2);text-align:left}
+.capbig{font:700 clamp(44px,14vh,110px)/1 var(--sans)}
+.caphow{font:16px/1.4 var(--sans);max-width:34em}
+.capcount{font:600 20px var(--mono);min-height:1.2em}
+.caplvlbox{width:100%;max-width:30em;height:8px;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.caplvl{height:100%;width:0;background:var(--ok)}
+.caplvl.hot{background:var(--bad)}.caplvl.low{background:var(--tx3)}
+.capmsg{font:15px/1.4 var(--sans);min-height:2.8em;max-width:34em}
+.capmsg.warn{color:var(--warn)}.capmsg.ok{color:var(--ok)}
+.capbtns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.capbtns [hidden],.capbody[hidden]{display:none}
+.app.capon .testbar{z-index:41}
 .ccwhere{font:14px/1.3 var(--sans);color:var(--tx2)}
 .cckb{height:clamp(50px,12vh,90px)}
 .ccmsg{font:15px/1.4 var(--sans);text-align:center;max-width:36em;min-height:2.8em}
@@ -515,6 +542,26 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   <div class="grp tb-oct"><select id="octNote" aria-label="Lower note"></select><span class="lbl">Width</span><input type="range" id="octOff" min="-6" max="6" step="0.5" value="1"><output id="octOffOut">+1.0 c</output><button class="btn sm pri" id="octDemo">Strike octave</button></div>
 </div>
 
+<section class="cappanel" id="capPanel" hidden aria-label="Training recordings">
+  <div class="caphead"><b>Training recordings</b><span class="v" id="capPiano"></span><span class="sp"></span><button class="btn sm" id="capClose">Close</button></div>
+  <div id="capList" class="capbody">
+    <div class="capsess"><span id="capSessInfo"></span><label class="capst">Piano right now <select id="capState"><option value="unknown">Not sure</option><option value="untuned">Before tuning (out of tune)</option><option value="tuned">Just tuned</option></select></label><button class="btn sm" id="capNew">New session</button></div>
+    <p class="note-s" id="capTotal"></p>
+    <div id="capParts"></div>
+    <div class="capexp"><div class="rowx"><button class="btn sm pri" id="capBuild">Prepare files</button><button class="btn sm pri" id="capShare" hidden>Share</button></div><p class="note-s" id="capExpInfo"></p></div>
+  </div>
+  <div id="capRun" class="capbody capruns" hidden>
+    <div class="caprunhead"><span id="capProg"></span><span class="sp"></span><button class="btn sm" id="capPause">Pause</button></div>
+    <div class="capbig" id="capBig"></div>
+    <div class="caphow" id="capHow"></div>
+    <div class="capcount" id="capCount"></div>
+    <svg class="kbsvg cckb" id="capKb" role="img" aria-label="Keyboard: the keys to play are lit"></svg>
+    <div class="caplvlbox" aria-hidden="true"><div class="caplvl" id="capLvl"></div></div>
+    <div class="capmsg" id="capMsg" role="status" aria-live="polite"></div>
+    <div class="capbtns"><button class="btn pri" id="capMic">Start listening</button><button class="btn pri" id="capReady" hidden>Ready</button><button class="btn pri" id="capDone" hidden>Done</button><button class="btn" id="capSkip">Skip</button></div>
+  </div>
+</section>
+
 <nav class="thumb" id="sources" aria-label="Controls">
   <button class="btn" id="prevNote" aria-label="Previous key">◀ Key</button>
   <button class="btn" id="lockBtn" aria-pressed="false">Auto</button>
@@ -567,6 +614,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="fl"><span class="lbl">Test bar</span><select id="testBarOpt"><option value="1">Show test piano bar</option><option value="0">Hide</option></select></div>
     <div class="fl"><span class="lbl">Calibration and method</span><p class="note-s" id="calibInfo"></p></div>
     <div class="fl"><span class="lbl">Storage</span><p class="note-s" id="storageInfo"></p></div>
+    <div class="fl"><span class="lbl">Training recordings</span><div class="rowx"><button class="btn sm pri" id="capOpenBtn">Record for training</button></div><p class="note-s">A guided set of takes at a real piano (about 13 min in all, best parts first, resumable) that the detector can be trained and tested on.</p></div>
     <div class="fl"><span class="lbl">Export this piano</span><div class="rowx"><button class="btn sm" id="exportBuild">Prepare export</button><button class="btn sm pri" id="exportShare" hidden>Share</button></div><p class="note-s" id="exportInfo"></p></div>
     <div class="fl"><span class="lbl">Curve</span><p class="note-s" id="curveInfo"></p></div>
   </div>
@@ -2551,8 +2599,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     async open() {
       try {
         if (!window.indexedDB) throw new Error('no indexedDB');
-        this.idb = await new Promise((res, rej) => {
-          const rq = indexedDB.open('etd-proto', 1);
+        // 6.17: version 2 adds two stores for training recordings. Existing stores and their data are never touched;
+        // the upgrade only creates what is missing. If the upgrade can't run (another tab holds the old version),
+        // the database opens as it is and recordings are kept in memory for this session.
+        const openV = v => new Promise((res, rej) => {
+          const rq = v ? indexedDB.open('etd-proto', v) : indexedDB.open('etd-proto');
           rq.onupgradeneeded = () => {
             const db = rq.result;
             if (!db.objectStoreNames.contains('pianos')) db.createObjectStore('pianos', { keyPath: 'id' });
@@ -2560,12 +2611,17 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
               const st = db.createObjectStore('strikes', { keyPath: 'id' });
               st.createIndex('pianoId', 'pianoId');
             }
+            if (!db.objectStoreNames.contains('capsess')) db.createObjectStore('capsess', { keyPath: 'id' });
+            if (!db.objectStoreNames.contains('capchunks')) { const c = db.createObjectStore('capchunks', { keyPath: 'id' }); c.createIndex('sid', 'sid'); }
           };
           rq.onsuccess = () => res(rq.result);
           rq.onerror = () => rej(rq.error);
           rq.onblocked = () => rej(new Error('blocked'));
           setTimeout(() => rej(new Error('timeout')), 4000);
         });
+        try { this.idb = await openV(2); }
+        catch (e) { this.idb = await openV(0); }
+        this.caps = !!(this.idb && this.idb.objectStoreNames.contains('capsess') && this.idb.objectStoreNames.contains('capchunks'));
       } catch (e) { this.idb = null; }
       return !!this.idb;
     },
@@ -2606,6 +2662,20 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       this.clips.delete(id);
       if (!this.idb) return;
       try { await this.req('strikes', 'readwrite', s => s.delete(id)); } catch (e) { /* ignore */ }
+    },
+    // training recordings (6.17): sessions and their 3 s audio chunks; kept in memory when the stores are missing
+    capMem: { sess: new Map(), chunks: new Map() },
+    async putCapSess(o) { const c = JSON.parse(JSON.stringify(o)); this.capMem.sess.set(o.id, c); if (!this.caps) return; try { await this.req('capsess', 'readwrite', s => s.put(c)); } catch (e) { storageWarn(e); } },
+    async capSessions(pianoId) {
+      let out = Array.from(this.capMem.sess.values());
+      if (this.caps) { try { const all = (await this.req('capsess', 'readonly', s => s.getAll())) || []; const ids = new Set(all.map(o => o.id)); out = all.concat(out.filter(o => !ids.has(o.id))); } catch (e) { /* memory only */ } }
+      return out.filter(o => o.pianoId === pianoId).sort((a, b) => (a.created < b.created ? -1 : 1));
+    },
+    async putCapChunk(o) { if (!this.caps) { this.capMem.chunks.set(o.id, o); return; } try { await this.req('capchunks', 'readwrite', s => s.put(o)); } catch (e) { this.capMem.chunks.set(o.id, o); storageWarn(e); } },
+    async capChunks(sid) {
+      let out = Array.from(this.capMem.chunks.values()).filter(o => o.sid === sid);
+      if (this.caps) { try { const all = (await this.req('capchunks', 'readonly', s => s.index('sid').getAll(sid))) || []; const ids = new Set(all.map(o => o.id)); out = all.concat(out.filter(o => !ids.has(o.id))); } catch (e) { /* memory only */ } }
+      return out;
     },
     async getClip(id) {
       if (this.clips.has(id)) return this.clips.get(id);
@@ -2866,6 +2936,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     RT.det.onFrame = (f, thr) => { const i = RT.fluxPos++ % RT.flux.length; RT.flux[i] = f; RT.thr[i] = thr; };
     RT.sp.onaudioprocess = ev => {
       const ch = ev.inputBuffer.getChannelData(0);
+      try { if (CAP.open) capPush(ch); } catch (e) { console.error('capture', e); }
       try { RT.det.push(ch); } catch (e) { console.error('detector', e); }
       try { if (RT.fol && RT.follow && S.tab === 'tune' && !isSuppressed()) RT.fol.step(); } catch (e) { console.error('follow', e); }
       try { waveIn(ch); } catch (e) { /* display only */ }
@@ -2990,6 +3061,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     renderTuner();
   }
   function handleStrike(x, info, sr, seq) {
+    if (CAP.open) { if (CAP.part) handleCapStrike(x, info, sr); return; } // 6.17: while recording, strikes are takes, not tuning readings
     // a strike that began before the last tab change belongs to the screen it was struck on: drop it
     const age = ((x.length - ((info && info.preRoll) || 0)) / sr) * 1000;
     if (RT.tabAt && performance.now() - age < RT.tabAt - 50) return;
@@ -4731,6 +4803,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '6.17', id: '', at: '2026-12-22T02:30:00Z', items: [
+      'Settings: Record for training. A guided set of recordings at a real piano, in 9 parts with the most useful first: room tone (21 s), a keyboard sweep (3.5 min), the bottom and top keys soft and loud (2.2 min), octaves, hold-and-let-go, room sounds over a note, check intervals, unisons (with a mute strip) and pin turns (during a tuning). About 13 minutes in all, and each part is saved as you go, so you can stop and come back.',
+      'It shows the key to play and how, reads each take at that key, and asks again when a take is clipped, too quiet, sounds like another key, or reads unclearly (after three tries it keeps the take, marked unsure). Every attempt is kept with its reason, so nothing is dropped silently.',
+      'It records continuously at 32 kHz, so the files have the lead-in, the whole ring, the key release and the room between strikes, which the strike clips do not. Prepare files packs the recordings and every take\'s label into text files to attach in a Claude chat. Your pianos, visits and clips are untouched.'] },
     { v: '6.16', id: '', at: '2026-12-21T13:00:00Z', items: [
       'Tune: a Time panel (beside Curve and Key) shows how long each key took this visit, as a bar coloured by where it ended, with a tick for each time you came back to it. Last visit\'s times are drawn as outlines, and the header gives the total, the median per key and how many keys you revisited.',
       'Time is counted from the readings on Tune: from the first to the last reading of each unbroken run on a key, plus 2 s for the last ring. A pause over 2 minutes counts as 2 s. The log is kept with the visit, so it is in the export too.',
@@ -5235,6 +5311,340 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     }
     for (const [n] of X0.flags) { g.fillStyle = P.C.prov; g.beginPath(); g.arc(P.X(n), P.Y(0) - 3 * d, 2.5 * d, 0, 7); g.fill(); }
   }
+  /* ================= 6.17: guided capture of training and test recordings ================= */
+  // What it records and why: tests/README.md, "Round 7: capture protocol". In short:
+  // - continuous audio for each part, resampled to 32 kHz (partials 1 to 3 of C8 fit under 16 kHz), so takes have a
+  //   lead-in, the whole ring, the key release and the noise between strikes, which the 6.11 clips do not;
+  // - the true key comes from the protocol (the app asks for it), and each take is checked by reading it at that key:
+  //   a take that reads more than 55 c off, sounds like another key, is clipped or too quiet is asked for again and
+  //   kept, marked rejected with the reason, so nothing is silently dropped;
+  // - pitch truth for later is not the engine's first look: it is read offline from the whole ring (release takes
+  //   hold 4 s), with the readings the app made at the time stored beside it for comparison;
+  // - a fixed held-out key set (every key with n % 6 = 3, 15 keys) is the test set in every part; room tone is split
+  //   in halves. A later session on another day is the stronger test and is kept apart by its session id.
+  const CAP_SR = 32000, CAP_CHUNK = 3 * CAP_SR, CAP_V = 1;
+  const capTest = n => n % 6 === 3;
+  const CAP_KEYS_ENDS = [...Array.from({ length: 15 }, (_, i) => i + 1), ...Array.from({ length: 13 }, (_, i) => i + 76)];
+  const CAP_INT = [[4, 'major 3rd'], [5, '4th'], [7, '5th'], [9, 'major 6th'], [16, 'major 10th'], [28, 'major 17th']];
+  const PROTO = [
+    { id: 'room', title: 'Room tone', why: 'The room with nothing playing: the noise floor, false-strike rate, and real room noise to mix with notes.',
+      items: [{ act: 'silence', dur: 20 }] },
+    { id: 'sweep', title: 'Keyboard sweep', why: 'One medium strike on every key: first-strike detection on each key (the 99% goal), with this phone\u2019s real microphone. Done before a tuning, it gives real out-of-tune strikes.',
+      items: Array.from({ length: 88 }, (_, i) => ({ act: 'strike', keys: [i + 1], dyn: 'medium' })) },
+    { id: 'ends', title: 'Bottom and top, soft and loud', why: 'The weakest keys so far: A0 to B1 (83 to 95% in tests) and C7 to C8 (68% on first strikes), each soft and loud.',
+      items: CAP_KEYS_ENDS.flatMap(n => [{ act: 'strike', keys: [n], dyn: 'soft' }, { act: 'strike', keys: [n], dyn: 'loud' }]) },
+    { id: 'octaves', title: 'Octaves played together', why: 'Octave detection read 39 to 49% on recordings and 11% in the treble.',
+      items: [4, 10, 16, 22, 28, 34, 40, 46, 52, 58, 64, 70, 76].map(n => ({ act: 'pair', keys: [n, n + 12], name: 'octave' })) },
+    { id: 'release', title: 'Hold, then let go', why: 'Real damper release (the number must not move) and 4 s rings for pitch truth that does not come from the engine.',
+      items: [4, 16, 28, 40, 49, 52, 64, 76].map(n => ({ act: 'release', keys: [n] })) },
+    { id: 'noise', title: 'Room sounds over a note', why: 'Real talking, clapping, knocks and rustling over a ringing note; noise rejection has only been tested with recorded noise.',
+      items: [{ act: 'noise', keys: [16], sound: 'talk' }, { act: 'noise', keys: [37], sound: 'clap' }, { act: 'noise', keys: [52], sound: 'knock' }, { act: 'noise', keys: [64], sound: 'rustle' }, { act: 'noiseonly', sound: 'talk', dur: 8 }] },
+    { id: 'check', title: 'Check intervals', why: 'Beat rates of check intervals have never been measured on a real piano.',
+      items: [33, 38].flatMap(lo => CAP_INT.map(([s, name]) => ({ act: 'pair', keys: [lo, lo + s], name }))) },
+    { id: 'unison', title: 'Unisons, one string and all', needs: 'a mute strip', why: 'Unison detection has never been measured on real strings: one string alone, then all strings as they are.',
+      items: [28, 49, 52, 64].flatMap(n => [{ act: 'strike', keys: [n], strings: 'one', ready: true }, { act: 'strike', keys: [n], strings: 'all', ready: true }]) },
+    { id: 'pin', title: 'Pin turns', needs: 'during a tuning', why: 'How fast and smooth the live reading follows a real pin; truth comes from the whole recording read afterwards.',
+      items: [28, 49, 64, 76].map(n => ({ act: 'pin', keys: [n], ready: true, dur: 40 })) },
+  ];
+  const CAP_T = { strike: 2.4, pair: 3.5, release: 7, noise: 6.5, noiseonly: 9, silence: 21, pin: 35 };
+  const capItemSec = it => (it.act === 'silence' || it.act === 'noiseonly' ? it.dur + 1 : CAP_T[it.act] || 3) + (it.ready ? (it.strings === 'one' ? 6 : 3) : 0);
+  const capPartMin = P => P.items.reduce((s, it) => s + capItemSec(it), 0) / 60;
+  const CAP = { open: false, sess: null, sessions: [], part: null, i: 0, rec: false, listen: false, rs: null, pend: [], n: 0, seq: 0, runs: [], tail: null, lvl: -120, pk: 0, msg: null, timer: 0, phase: '', tries: 0, files: null, busy: false };
+
+  /* ---------- resampler: windowed sinc, 32 taps, 256 phases ---------- */
+  function makeResampler(srIn) {
+    if (Math.abs(srIn - CAP_SR) < 1) return { push: x => Float32Array.from(x) };
+    const r = srIn / CAP_SR, fc = Math.min(1, 1 / r) * 0.9, T = 16, PH = 256, tab = new Float32Array(PH * 2 * T);
+    for (let ph = 0; ph < PH; ph++) for (let k = 0; k < 2 * T; k++) {
+      const d = k - T + 1 - ph / PH, w = 0.5 + 0.5 * Math.cos(Math.PI * d / T), a = Math.PI * fc * d;
+      tab[ph * 2 * T + k] = Math.abs(d) >= T ? 0 : fc * (Math.abs(a) < 1e-9 ? 1 : Math.sin(a) / a) * w;
+    }
+    let hist = new Float32Array(2 * T), t = 2 * T; // t: position of the next output in buffer coordinates; output 0 is input sample 0
+    return { push(x) {
+      const buf = new Float32Array(hist.length + x.length); buf.set(hist); buf.set(x, hist.length);
+      const out = []; 
+      while (Math.floor(t) + T < buf.length) {
+        const i0 = Math.floor(t), ph = Math.min(PH - 1, Math.round((t - i0) * PH)), b = ph * 2 * T; let s = 0;
+        for (let k = 0; k < 2 * T; k++) s += buf[i0 - T + 1 + k] * tab[b + k];
+        out.push(s); t += r;
+      }
+      const keep = 2 * T, cut = buf.length - keep; hist = buf.slice(cut); t -= cut;
+      return Float32Array.from(out);
+    } };
+  }
+  // called from the audio callback before the detector sees the block, so detector positions map to capture samples
+  function capPush(ch) {
+    let pk = 0, e = 0; for (let i = 0; i < ch.length; i++) { const v = ch[i]; e += v * v; const a = v < 0 ? -v : v; if (a > pk) pk = a; }
+    CAP.lvl = 10 * Math.log10(e / ch.length + 1e-12); CAP.pkHold = Math.max(pk, (CAP.pkHold || 0) * 0.97);
+    if (!CAP.rec || !CAP.rs) return;
+    if (CAP.newRun) { CAP.runs.push({ out0: CAP.n, det0: RT.det.pos, srIn: RT.ctx.sampleRate }); CAP.newRun = false; }
+    const y = CAP.rs.push(ch), q = new Int16Array(y.length);
+    for (let i = 0; i < y.length; i++) { const v = Math.max(-1, Math.min(1, y[i])); q[i] = v < 0 ? v * 32768 : v * 32767; }
+    CAP.pend.push(q); CAP.n += q.length; CAP.pendN = (CAP.pendN || 0) + q.length;
+    // the last 3 s, for the release check
+    const tl = CAP.tail; if (tl) { for (let i = 0; i < q.length; i++) { tl.buf[tl.w] = q[i]; tl.w = (tl.w + 1) % tl.buf.length; } }
+    if (CAP.pendN >= CAP_CHUNK) capFlush();
+  }
+  function capFlush() {
+    if (!CAP.pend.length || !CAP.sess || !CAP.part) return;
+    const n = CAP.pend.reduce((s, a) => s + a.length, 0), all = new Int16Array(n); let o = 0;
+    for (const a of CAP.pend) { all.set(a, o); o += a.length; }
+    CAP.pend = []; CAP.pendN = 0;
+    const P = capPS(), seq = P.chunks++, start = P.samples; P.samples += n;
+    DB.putCapChunk({ id: CAP.sess.id + ':' + CAP.part.id + ':' + seq, sid: CAP.sess.id, part: CAP.part.id, seq, start, n, sr: CAP_SR, pcm: all.buffer });
+  }
+  const detToOut = p => { const R = CAP.runs[CAP.runs.length - 1]; return R ? Math.round(R.out0 + (p - R.det0) * CAP_SR / R.srIn) : CAP.n; };
+  const capPS = () => (CAP.sess.parts[CAP.part.id] = CAP.sess.parts[CAP.part.id] || { takes: [], next: 0, samples: 0, chunks: 0, runs: [] });
+  function tailRms(o0, o1) { // dB of the captured audio between two capture positions inside the last 3 s
+    const tl = CAP.tail; if (!tl) return -200; const L = tl.buf.length; let e = 0, c = 0;
+    for (let o = Math.max(o0, CAP.n - L + 1); o < Math.min(o1, CAP.n); o++) { const v = tl.buf[((tl.w - (CAP.n - o)) % L + L) % L] / 32768; e += v * v; c++; }
+    return c ? 10 * Math.log10(e / c + 1e-12) : -200;
+  }
+
+  /* ---------- sessions ---------- */
+  async function capOpen() {
+    const p = piano(); if (!p) return;
+    if (RT.follow && typeof releaseFollow === 'function') releaseFollow();
+    stopClips();
+    CAP.open = true; CAP.part = null; CAP.files = null;
+    CAP.sessions = await DB.capSessions(p.id);
+    CAP.sess = CAP.sessions[CAP.sessions.length - 1] || null;
+    if (RT.det) RT.det.post = SWEEP_POST;
+    renderCap();
+  }
+  function capClose() {
+    capStopPart(); CAP.open = false;
+    if (RT.det) RT.det.post = S.tab === 'sweep' ? SWEEP_POST : 0;
+    renderCap();
+  }
+  function capNewSession() {
+    const p = piano(); if (!p) return;
+    const ctx = ensureAudio();
+    CAP.sess = { id: uid(), v: CAP_V, pianoId: p.id, pianoName: p.name, created: new Date().toISOString(), state: 'unknown', sr: CAP_SR, srIn: ctx ? ctx.sampleRate : null,
+      device: navigator.userAgent, a4: S.a4, stretch: S.stretch, curveMethod: S.curveMethod, plainLow: p.plainLow || null, curveLock: p.curveLock || null, parts: {} };
+    CAP.sessions.push(CAP.sess); CAP.files = null;
+    DB.putCapSess(CAP.sess); renderCap();
+  }
+  function capStartPart(id) {
+    if (!CAP.sess) capNewSession();
+    const P = PROTO.find(q => q.id === id); if (!P) return;
+    const ctx = ensureAudio(); if (!ctx) return;
+    CAP.part = P; const ps = capPS();
+    CAP.i = Math.min(ps.next || 0, P.items.length);
+    if (CAP.i >= P.items.length) CAP.i = 0; // a finished part starts again from the top (earlier takes are kept)
+    CAP.rs = makeResampler(ctx.sampleRate); CAP.n = ps.samples; CAP.pend = []; CAP.pendN = 0; CAP.runs = ps.runs; CAP.newRun = true;
+    CAP.tail = { buf: new Int16Array(3 * CAP_SR), w: 0 };
+    CAP.rec = true; CAP.msg = null; CAP.tries = 0;
+    capBeginItem();
+  }
+  function capStopPart() {
+    if (!CAP.part) return;
+    clearTimeout(CAP.timer); CAP.rec = false; CAP.listen = false; capFlush();
+    const ps = capPS(); ps.next = CAP.i; DB.putCapSess(CAP.sess);
+    CAP.part = null; renderCap();
+  }
+  const capItem = () => (CAP.part ? CAP.part.items[CAP.i] : null);
+  function capBeginItem() {
+    clearTimeout(CAP.timer);
+    const it = capItem();
+    if (!it) { CAP.msg = { t: CAP.part.title + ': done.', k: 'ok' }; capStopPart(); return; }
+    CAP.t0 = CAP.nextT0 != null ? Math.min(CAP.nextT0, CAP.n) : CAP.n; CAP.nextT0 = null; CAP.tries = CAP.tries || 0; CAP.phase = it.ready ? 'ready' : 'go';
+    if (!it.ready) capGo(); else { CAP.listen = false; renderCap(); }
+  }
+  function capGo() {
+    const it = capItem(); if (!it) return;
+    CAP.phase = 'go'; if (it.ready || it.act !== 'strike' && it.act !== 'pair') CAP.t0 = CAP.n; CAP.goAt = Date.now();
+    if (it.act === 'silence' || it.act === 'noiseonly') { CAP.listen = false; CAP.timer = setTimeout(() => capTake({ status: 'ok', end: CAP.n }), it.dur * 1000); }
+    else if (it.act === 'pin') { CAP.listen = false; CAP.onsets = 0; CAP.timer = setTimeout(() => capTake({ status: 'ok', end: CAP.n, onsets: CAP.onsets }), it.dur * 1000); }
+    else CAP.listen = true;
+    renderCap();
+  }
+  function capTake(o) {
+    const it = capItem(); if (!it || !CAP.sess) return;
+    const ps = capPS(), keys = it.keys || [];
+    const take = Object.assign({ item: CAP.i, act: it.act, keys, dyn: it.dyn || null, strings: it.strings || null, sound: it.sound || null, name: it.name || null,
+      t0: CAP.t0, at: new Date().toISOString(), source: RT.mic ? 'mic' : 'test piano', split: keys.length ? (capTest(keys[0]) ? 'test' : 'train') : 'halves' }, o);
+    ps.takes.push(take);
+    if (take.status === 'ok' || take.status === 'unverified' || take.status === 'skipped') {
+      CAP.i++; CAP.tries = 0; ps.next = CAP.i;
+      // a strike for the next key may already have landed while this one was read (it takes 1.7 s): count from 0.25 s after this onset
+      if (take.on != null && (it.act === 'strike' || it.act === 'pair')) CAP.nextT0 = take.on + Math.round(0.25 * CAP_SR);
+    }
+    else CAP.tries++;
+    DB.putCapSess(CAP.sess); CAP.files = null;
+    if (take.status !== 'redo') capBeginItem(); else { CAP.t0 = CAP.n; renderCap(); }
+  }
+  function capSkip() { if (CAP.part) { clearTimeout(CAP.timer); capTake({ status: 'skipped', end: CAP.n }); } }
+  function capDone() { const it = capItem(); if (it && it.act === 'pin' && CAP.phase === 'go') { clearTimeout(CAP.timer); capTake({ status: 'ok', end: CAP.n, onsets: CAP.onsets || 0 }); } }
+
+  /* ---------- a strike during a part ---------- */
+  // the take read at key n; it counts only if n reads closer to its target than either neighbour does, so a
+  // neighbouring key (or the ring of the key before) can't pass for n, while a string up to about 50 c out still can
+  function capReadAt(x, sr, info, n) {
+    const rd = m => { if (m < 1 || m > 88) return null; try { return E.analyzeStrike(x, sr, info, { a4: S.a4, stretch: S.stretch, lock: m }); } catch (e) { return null; } };
+    const r = rd(n); if (!r) return null;
+    const ab = q => (q && q.ok && q.cents != null && isFinite(q.cents) ? Math.abs(q.cents) : 999);
+    const a = ab(r), lo = ab(rd(n - 1)), hi = ab(rd(n + 1));
+    return a < 55 && a < lo && a < hi ? r : Object.assign({ bad: true, nb: [lo < 999 ? +lo.toFixed(1) : null, hi < 999 ? +hi.toFixed(1) : null] }, r);
+  }
+  const capSum = r => (r ? { note: r.note || null, cents: r.cents != null ? +r.cents.toFixed(2) : null, sig: r.centsSigma != null ? +r.centsSigma.toFixed(3) : null, p: r.pStrike != null ? +r.pStrike.toFixed(4) : null, ok: !!r.ok && !r.bad, nParts: r.nParts || 0, B: r.B || null } : null);
+  function handleCapStrike(x, info, sr) {
+    if (info && info.stage === 'early') return;
+    const it = capItem(); if (!it) return;
+    if (it.act === 'pin') { CAP.onsets = (CAP.onsets || 0) + 1; return; }
+    if (!CAP.listen) return;
+    const on = info && info.onset != null ? detToOut(info.onset) : CAP.n;
+    if (on < CAP.t0 - Math.round(0.05 * CAP_SR)) return; // struck before this key was asked for (the key before, or a double onset)
+    let pk = 0; for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > pk) pk = a; }
+    const exp = it.keys[0];
+    let un = null; try { un = E.analyzeStrike(x, sr, info, { a4: S.a4, stretch: S.stretch, recentNote: exp }); } catch (e) { /* ignore */ }
+    if (!(un && (un.pStrike || 0) >= 0.3) && pk < 0.01) return; // a bump or a ring's tail: not a take
+    const reads = it.act === 'pair' ? it.keys.map(n => { try { const r = E.analyzeStrike(x, sr, info, { a4: S.a4, stretch: S.stretch, lock: n }); return r && r.ok && Math.abs(r.cents) < 55 ? r : (r ? Object.assign({ bad: true }, r) : null); } catch (e) { return null; } }) : it.keys.map(n => capReadAt(x, sr, info, n)), allOk = reads.every(r => r && !r.bad);
+    const chk = { unlocked: capSum(un), locked: reads.map(capSum), peak: +pk.toFixed(4) };
+    const tooMany = CAP.tries >= 2, pS = (un && un.pStrike) || 0, near = reads.every(r => r && Math.abs(r.cents) < 55);
+    // the key just taken, still ringing (or a second onset inside its ring): not an attempt at this one
+    if (!allOk && un && CAP.last && CAP.last.keys.indexOf(un.note) >= 0 && Date.now() - CAP.last.at < 4000) return;
+    let status = 'ok', why = '';
+    if (pk >= 0.98) { status = 'redo'; why = 'Too loud for the microphone (clipped). Play it a little softer, or move the phone back.'; }
+    else if (allOk && pk < 0.004) { status = 'redo'; why = 'Too quiet to measure. Play a little firmer, or move the phone closer.'; }
+    else if (!allOk) {
+      const heard = un && un.ok && un.note && it.keys.indexOf(un.note) < 0 && pS >= 0.9 ? nn(un.note) : '';
+      if (!heard && pS < 0.5 && !near) return; // nothing that reads as a strike: not a take, say nothing
+      status = 'redo'; why = heard ? 'That sounded like ' + heard + '. Play ' + it.keys.map(nn).join(' and ') + '.' : 'I couldn\u2019t read ' + it.keys.map(nn).join(' and ') + ' clearly in that one. Play it again and let it ring.';
+      if (tooMany && near && !heard) status = 'unverified'; // third try reads near the key but not cleanly: keep it, marked, and move on
+    }
+    if (status === 'redo') { CAP.msg = { t: why, k: 'warn' }; capTake({ status, why, on, chk }); return; }
+    CAP.last = { keys: it.keys.slice(), at: Date.now() };
+    CAP.msg = { t: 'Got ' + it.keys.map(nn).join(' + ') + (status === 'unverified' ? ' (kept, marked unsure)' : '') + '.', k: status === 'ok' ? 'ok' : 'warn' };
+    if (it.act === 'release') {
+      CAP.listen = false; CAP.phase = 'hold'; renderCap();
+      CAP.timer = setTimeout(() => {
+        CAP.phase = 'letgo'; const lg = CAP.n; renderCap();
+        CAP.timer = setTimeout(() => {
+          const before = tailRms(lg - Math.round(0.45 * CAP_SR), lg - Math.round(0.1 * CAP_SR)), after = tailRms(lg + Math.round(0.6 * CAP_SR), lg + Math.round(1.1 * CAP_SR)), drop = before - after;
+          const okDrop = drop >= 6;
+          if (!okDrop && CAP.tries < 1) { CAP.msg = { t: 'I didn\u2019t hear the dampers stop it. Hold until it says Let go, then lift your finger.', k: 'warn' }; capTake({ status: 'redo', why: 'no damper drop (' + drop.toFixed(1) + ' dB)', on, chk, letgo: lg, drop: +drop.toFixed(1) }); CAP.phase = 'go'; CAP.listen = true; renderCap(); return; }
+          capTake({ status: okDrop ? status : 'unverified', why: okDrop ? why : 'no damper drop', on, chk, letgo: lg, drop: +drop.toFixed(1), end: CAP.n });
+        }, 1500);
+      }, 4000);
+      return;
+    }
+    if (it.act === 'noise') { CAP.listen = false; CAP.phase = 'noise'; renderCap(); CAP.timer = setTimeout(() => capTake({ status, why, on, chk, end: CAP.n }), 4500); return; }
+    capTake({ status, why, on, chk });
+  }
+
+  /* ---------- screen ---------- */
+  const CAP_DYN = { soft: 'softly', medium: 'at a medium level', loud: 'loudly' };
+  const CAP_SOUND = { talk: 'talk in a normal voice', clap: 'clap your hands twice', knock: 'knock on the case or tap your foot', rustle: 'rustle paper or jingle keys' };
+  function capPrompt(it) {
+    if (!it) return { big: '', how: '' };
+    const k = (it.keys || []).map(nn).join(' + ');
+    switch (it.act) {
+      case 'silence': return { big: 'Quiet', how: 'Keep the room quiet for ' + it.dur + ' s. Don\u2019t touch the piano.' };
+      case 'noiseonly': return { big: 'Talk', how: 'Talk in a normal voice for ' + it.dur + ' s, without playing.' };
+      case 'strike': return { big: k, how: (it.strings === 'one' ? 'Mute so only one string sounds, tap Ready, then play ' : it.strings === 'all' ? 'Take the mute out, tap Ready, then play ' : 'Play ') + k + ' once ' + (CAP_DYN[it.dyn] || '') + ' and let it ring.' };
+      case 'pair': return { big: k, how: 'Play both together (' + it.name + ') and hold them about 2 s.' };
+      case 'release': return { big: k, how: CAP.phase === 'hold' ? 'Keep holding\u2026' : CAP.phase === 'letgo' ? 'Let go now.' : 'Play ' + k + ' and keep the key down until it says Let go.' };
+      case 'noise': return { big: k, how: CAP.phase === 'noise' ? 'Now ' + CAP_SOUND[it.sound] + ' while it rings.' : 'Play ' + k + '. As soon as it sounds, ' + CAP_SOUND[it.sound] + '.' };
+      case 'pin': return { big: k, how: CAP.phase === 'ready' ? 'Put the hammer on ' + k + '\u2019s pin, tap Ready, then strike it again and again while you move the pin, as you normally tune. Tap Done when it\u2019s in tune (up to 40 s).' : 'Strike and turn as you normally do. Tap Done when it\u2019s in tune.' };
+    }
+    return { big: k, how: '' };
+  }
+  function capPartStat(P) {
+    const ps = CAP.sess && CAP.sess.parts[P.id]; const t = ps ? ps.takes : [];
+    const done = new Set(t.filter(q => q.status === 'ok' || q.status === 'unverified').map(q => q.item)).size;
+    return { done, n: P.items.length, rej: t.filter(q => q.status === 'redo').length, unsure: t.filter(q => q.status === 'unverified').length, sec: ps ? ps.samples / CAP_SR : 0 };
+  }
+  function renderCap() {
+    const pn = $('capPanel'); if (!pn) return;
+    if (pn.hidden === CAP.open) pn.hidden = !CAP.open;
+    if (!CAP.open) return;
+    const P = CAP.part, it = capItem();
+    $('capList').hidden = !!P; $('capRun').hidden = !P;
+    setT('capPiano', (piano() || {}).name || '');
+    if (!P) {
+      const s = CAP.sess;
+      setT('capSessInfo', s ? 'Session ' + fmtDate(s.created) + (CAP.sessions.length > 1 ? ' (' + CAP.sessions.length + ' on this piano)' : '') + (DB.caps ? '' : ' \u00b7 kept in memory only: this device\u2019s storage could not be upgraded') : 'No session yet: starting a part starts one.');
+      const st = $('capState'); if (st) { st.value = s ? s.state : 'unknown'; st.disabled = !s; }
+      const L = $('capParts'); L.textContent = '';
+      let tot = 0;
+      for (const Q of PROTO) {
+        const x = capPartStat(Q), min = capPartMin(Q); tot += min;
+        const full = x.done >= x.n;
+        L.append(el('div', { class: 'caprow' + (full ? ' done' : '') },
+          el('div', { class: 'cpt' }, el('b', null, Q.title), el('span', { class: 'cpm' }, (min < 1 ? Math.round(min * 60) + ' s' : min.toFixed(1) + ' min') + (Q.needs ? ' \u00b7 ' + Q.needs : '')), el('span', { class: 'cpw' }, Q.why)),
+          el('div', { class: 'cps' }, x.done + '/' + x.n + (x.rej ? ' \u00b7 ' + x.rej + ' redone' : '') + (x.unsure ? ' \u00b7 ' + x.unsure + ' unsure' : '')),
+          el('button', { class: 'btn sm' + (full ? '' : ' pri'), 'data-part': Q.id }, full ? 'Again' : x.done ? 'Continue' : 'Start')));
+      }
+      setT('capTotal', 'All parts: about ' + Math.round(tot) + ' min. Do them in order; each part is saved as you go, so you can stop and come back.');
+      renderCapExport();
+      return;
+    }
+    const x = capPartStat(P), left = P.items.slice(CAP.i).reduce((s, q) => s + capItemSec(q), 0);
+    setT('capProg', P.title + ' \u00b7 ' + Math.min(CAP.i + 1, P.items.length) + ' of ' + P.items.length + ' \u00b7 about ' + (left < 60 ? Math.round(left) + ' s' : (left / 60).toFixed(1) + ' min') + ' left');
+    const pr = capPrompt(it);
+    setT('capBig', pr.big); setT('capHow', pr.how);
+    const live = RT.mic || RT.sources.size;
+    const m = CAP.msg;
+    setT('capMsg', live ? (m ? m.t : '') : 'Tap Start listening first.'); cls('capMsg', 'capmsg' + (m && live ? ' ' + m.k : ''));
+    $('capMic').hidden = !!live;
+    $('capReady').hidden = !(it && it.ready && CAP.phase === 'ready');
+    $('capDone').hidden = !(it && it.act === 'pin' && CAP.phase === 'go');
+    if (!RT.kbCap) RT.kbCap = buildKbSvg($('capKb'), null);
+    const ks = new Set((it && it.keys) || []);
+    paintKb(RT.kbCap, n => (ks.has(n) ? 'lit' : ''));
+  }
+  function capFrame() {
+    if (!CAP.open || !CAP.part) return;
+    const b = $('capLvl'); if (!b) return;
+    const db = Math.max(-80, Math.min(0, 20 * Math.log10((CAP.pkHold || 0) + 1e-9)));
+    b.style.width = ((db + 80) / 80 * 100).toFixed(1) + '%';
+    b.className = 'caplvl' + (CAP.pkHold >= 0.9 ? ' hot' : CAP.pkHold < 0.004 ? ' low' : '');
+    const it = capItem();
+    if (it && (it.act === 'silence' || it.act === 'noiseonly' || it.act === 'pin') && CAP.phase === 'go') setT('capCount', Math.max(0, Math.ceil(it.dur - (Date.now() - CAP.goAt) / 1000)) + ' s');
+    else setT('capCount', '');
+  }
+
+  /* ---------- export: etd-capture v1 ---------- */
+  // JSON text files of at most about 15 MB (chat apps take text, not audio): every file carries the whole session
+  // (labels, takes, protocol) and some of its audio chunks; chunk = { part, seq, start, n, pcm: base64 little-endian
+  // Int16 at 32 kHz }. Joining the chunks of a part in seq order gives its continuous recording; take positions
+  // (t0, on, letgo, end) are sample indices into that recording.
+  async function capBuild() {
+    const s = CAP.sess; if (!s || CAP.busy) return;
+    CAP.busy = true; CAP.files = null; renderCapExport('Reading the recordings\u2026');
+    try {
+      if (CAP.part) capFlush();
+      const ch = (await DB.capChunks(s.id)).sort((a, b) => (a.part < b.part ? -1 : a.part > b.part ? 1 : a.seq - b.seq));
+      const head = { format: 'etd-capture', version: CAP_V, app: (typeof NEWS !== 'undefined' && NEWS[0] ? NEWS[0].v : ''), exportedAt: new Date().toISOString(),
+        sampleRate: CAP_SR, encoding: 'pcm_s16le, base64', testRule: 'key n with n % 6 = 3 is test (all parts); room tone: first half train, second half test',
+        protocol: PROTO.map(P => ({ id: P.id, title: P.title, why: P.why, items: P.items })), session: s };
+      const LIMIT = 15e6, files = []; let cur = [], size = 0;
+      for (const c of ch) { const len = Math.ceil(c.pcm.byteLength / 3) * 4 + 200; if (size + len > LIMIT && cur.length) { files.push(cur); cur = []; size = 0; } cur.push({ part: c.part, seq: c.seq, start: c.start, n: c.n, pcm: b64(c.pcm) }); size += len; }
+      if (cur.length || !files.length) files.push(cur);
+      const stamp = String(s.created).slice(0, 16).replace(/[:T]/g, '-'), base = (s.pianoName || 'piano').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'piano';
+      CAP.files = files.map((list, i) => new File([JSON.stringify(Object.assign({}, head, { file: i + 1, files: files.length, chunks: list }))], `etd-capture-${base}-${stamp}${files.length > 1 ? '-' + (i + 1) + 'of' + files.length : ''}.json`, { type: 'application/json' }));
+      CAP.bytes = CAP.files.reduce((a, f) => a + f.size, 0); CAP.secs = ch.reduce((a, c) => a + c.n, 0) / CAP_SR;
+      renderCapExport();
+    } catch (e) { renderCapExport('Export failed: ' + (e && e.message || e)); }
+    CAP.busy = false;
+  }
+  async function capShare() {
+    const fs = CAP.files; if (!fs || !fs.length) return;
+    try { if (navigator.canShare && navigator.canShare({ files: fs })) { await navigator.share({ files: fs, title: 'Piano training recordings' }); renderCapExport('Shared.'); return; } }
+    catch (e) { if (e && e.name === 'AbortError') { renderCapExport(); return; } }
+    const dl = EXP.dl ? await EXP.dl : null;
+    if (dl) { let n = 0; for (const f of fs) { try { await dl.save({ filename: f.name, data: f }); n++; } catch (e) { renderCapExport('Saving stopped (' + ((e && e.code) || 'error') + ').'); return; } } renderCapExport('Saved ' + n + (n > 1 ? ' files.' : ' file.')); return; }
+    for (const f of fs) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+    renderCapExport('Downloaded ' + fs.length + (fs.length > 1 ? ' files.' : ' file.'));
+  }
+  function renderCapExport(msg) {
+    const b1 = $('capBuild'), b2 = $('capShare'); if (!b1) return;
+    b1.disabled = !CAP.sess; b2.hidden = !CAP.files;
+    if (CAP.files) b2.textContent = 'Share ' + CAP.files.length + (CAP.files.length > 1 ? ' files' : ' file') + ' (' + (CAP.bytes / 1e6).toFixed(1) + ' MB)';
+    b1.textContent = CAP.files ? 'Prepare again' : 'Prepare files';
+    setT('capExpInfo', msg || (CAP.files ? (CAP.secs / 60).toFixed(1) + ' min of audio with every take\u2019s label. Tap Share, save to Files, then attach them in this chat.' : 'Packs this session\u2019s recordings and labels into text files you can attach here. Nothing is removed.'));
+  }
   /* ================= Beat wave ================= */
   // The last 3 s of the band-passed partial as a filled min/max envelope, 10 ms per column, scrolling in real time.
   // A raw ring of 3.5 s is kept, so when the partial changes (a new note was read) the whole window is re-filtered at once
@@ -5324,6 +5734,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     RT.fps = RT.fps ? RT.fps + 0.05 * (1 / Math.max(dt, 1e-3) - RT.fps) : 60;
     fpsN++; if (ts - fpsT > 1000) { RT.fpsSec = fpsN * 1000 / (ts - fpsT); fpsN = 0; fpsT = ts; }
     try {
+      if (CAP.open) capFrame();
       if (S.tab === 'tune') {
         const target = RT.disp && RT.disp.cents != null && isFinite(RT.disp.cents) ? Math.max(-50, Math.min(50, RT.disp.cents)) : null;
         let nd = $('needle');
@@ -5502,6 +5913,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     on('plainLow', 'change', e => { const p = piano(); if (!p) return; const v = +e.target.value; p.plainLow = v > 0 ? v : 0; DB.putPiano(p); updateCurve(); renderAll(); renderSettings(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) tlSave(); });
     window.addEventListener('pagehide', () => tlSave());
+    on('capOpenBtn', 'click', () => { closeSheet('settingsSheet'); capOpen(); });
+    on('capClose', 'click', capClose); on('capNew', 'click', capNewSession); on('capPause', 'click', capStopPart);
+    on('capSkip', 'click', capSkip); on('capReady', 'click', capGo); on('capDone', 'click', capDone);
+    on('capMic', 'click', () => { const b = $('btnMic'); if (b) b.click(); setTimeout(renderCap, 500); });
+    on('capBuild', 'click', capBuild); on('capShare', 'click', capShare);
+    on('capState', 'change', e => { if (CAP.sess) { CAP.sess.state = e.target.value; DB.putCapSess(CAP.sess); CAP.files = null; renderCap(); } });
+    on('capParts', 'click', e => { const b = e.target.closest('[data-part]'); if (b) capStartPart(b.getAttribute('data-part')); });
     on('ccStart', 'click', ccStart); on('ccStop', 'click', ccStop); on('ccSkip', 'click', () => ccAdvance(true));
     on('ccMic', 'click', () => { const b = $('btnMic'); if (b) b.click(); setTimeout(renderCc, 400); });
     on('curveMethod', 'change', e => { S.curveMethod = e.target.value === 'iw' ? 'iw' : 'blend'; saveSettings(); updateCurve(); renderAll(); renderSettings(); });
@@ -5542,7 +5960,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     requestAnimationFrame(frame);
     if (!(d && d.S)) safe(() => openSheet('pianoSheet'), 'sheet');
   }
-  window.__etd = { S, RT, SW, showTab, setLock, sweepJump, lockCurve, sweepStats, WV, playArray, phase, E, HOLD, releaseFollow: typeof releaseFollow === "function" ? releaseFollow : null };
+  window.__etd = { CAP, S, RT, SW, showTab, setLock, sweepJump, lockCurve, sweepStats, WV, playArray, phase, E, HOLD, releaseFollow: typeof releaseFollow === "function" ? releaseFollow : null };
   try { window.claude?.hot?.snapshot?.(() => ({ S })); } catch (e) { /* ignore */ }
   try {
     if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d || {}));
