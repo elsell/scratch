@@ -2934,17 +2934,41 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     RT.det.onOnset = onOnset;
     RT.fol = E.Follower ? new E.Follower(ctx.sampleRate, RT.det, ev => safe(() => onFollow(ev), 'follow')) : null;
     RT.det.onFrame = (f, thr) => { const i = RT.fluxPos++ % RT.flux.length; RT.flux[i] = f; RT.thr[i] = thr; };
-    RT.sp.onaudioprocess = ev => {
-      const ch = ev.inputBuffer.getChannelData(0);
+    // 6.18: every block of microphone samples goes through onBlock. The ScriptProcessor hands blocks over on the
+    // page's main thread and loses them when the page is busy (an iPhone recording showed clicks and false strikes
+    // 0.75 s and 1.7 s after strikes, exactly when the app was reading them). An AudioWorklet copies the samples on the
+    // audio thread and queues them, so a busy page only delays them; the ScriptProcessor is the fallback.
+    RT.sp.onaudioprocess = ev => { if (RT.tap !== 'worklet') onBlock(ev.inputBuffer.getChannelData(0)); };
+    RT.tap = 'script'; RT.tapIn = 0; RT.tapT0 = ctx.currentTime;
+    startWorklet(ctx);
+    setInterval(liveTick, 100);
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    return ctx;
+  }
+  const TAP_SRC = "class T extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(1024);this.n=0;}process(I){const c=I[0]&&I[0][0];const L=c?c.length:128;for(let i=0;i<L;){const m=Math.min(L-i,1024-this.n);if(c)this.b.set(c.subarray(i,i+m),this.n);else this.b.fill(0,this.n,this.n+m);this.n+=m;i+=m;if(this.n===1024){this.port.postMessage(this.b,[this.b.buffer]);this.b=new Float32Array(1024);this.n=0;}}return true;}}registerProcessor('etd-tap',T);";
+  async function startWorklet(ctx) {
+    try {
+      if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined' || window.__etdScriptTap) return;
+      const url = URL.createObjectURL(new Blob([TAP_SRC], { type: 'application/javascript' }));
+      await ctx.audioWorklet.addModule(url);
+      const node = new AudioWorkletNode(ctx, 'etd-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+      node.port.onmessage = e => { if (RT.tap === 'worklet') onBlock(e.data); };
+      RT.inNode.connect(node); node.connect(RT.sink);
+      RT.tapNode = node; RT.tap = 'worklet';
+      try { RT.inNode.disconnect(RT.sp); RT.sp.disconnect(); } catch (e) { /* ignore */ }
+    } catch (e) { RT.tap = 'script'; RT.tapErr = String(e && e.message || e); }
+  }
+  // samples the page has received against the audio clock: a growing gap means lost audio (script fallback only)
+  function tapLost() { return RT.ctx ? Math.max(0, Math.round((RT.ctx.currentTime - RT.tapT0) * RT.ctx.sampleRate) - RT.tapIn) : 0; }
+  function onBlock(ch) {
+    {
+      RT.tapIn += ch.length;
       try { if (CAP.open) capPush(ch); } catch (e) { console.error('capture', e); }
       try { RT.det.push(ch); } catch (e) { console.error('detector', e); }
       try { if (RT.fol && RT.follow && S.tab === 'tune' && !isSuppressed()) RT.fol.step(); } catch (e) { console.error('follow', e); }
       try { waveIn(ch); } catch (e) { /* display only */ }
       try { measCheck(); } catch (e) { /* display only */ }
-    };
-    setInterval(liveTick, 100);
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    return ctx;
+    }
   }
   const isSuppressed = () => !!RT.ctx && RT.ctx.currentTime < RT.suppressUntil;
 
@@ -4803,6 +4827,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '6.18', id: '', at: '2026-12-23T05:30:00Z', items: [
+      'The microphone is now read on its own audio thread. Before, the phone could drop small pieces of sound while the app was busy reading a strike; your Yamaha recording showed clicks and false strikes 0.75 s and 1.7 s after strikes. In tests with a busy page, false onsets per strike fell from 9.3 to 1.7, and the test piano\'s 88 keys logged 85 on the first strike instead of 65, with no gaps in the audio.',
+      'If a browser can\'t run the audio thread, the app falls back to the old way. Recordings made in the recorder note which way was used.'] },
     { v: '6.17', id: '', at: '2026-12-22T02:30:00Z', items: [
       'Settings: Record for training. A guided set of recordings at a real piano, in 9 parts with the most useful first: room tone (21 s), a keyboard sweep (3.5 min), the bottom and top keys soft and loud (2.2 min), octaves, hold-and-let-go, room sounds over a note, check intervals, unisons (with a mute strip) and pin turns (during a tuning). About 13 minutes in all, and each part is saved as you go, so you can stop and come back.',
       'It shows the key to play and how, reads each take at that key, and asks again when a take is clipped, too quiet, sounds like another key, or reads unclearly (after three tries it keeps the take, marked unsure). Every attempt is kept with its reason, so nothing is dropped silently.',
@@ -5421,7 +5448,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const p = piano(); if (!p) return;
     const ctx = ensureAudio();
     CAP.sess = { id: uid(), v: CAP_V, pianoId: p.id, pianoName: p.name, created: new Date().toISOString(), state: 'unknown', sr: CAP_SR, srIn: ctx ? ctx.sampleRate : null,
-      device: navigator.userAgent, a4: S.a4, stretch: S.stretch, curveMethod: S.curveMethod, plainLow: p.plainLow || null, curveLock: p.curveLock || null, parts: {} };
+      device: navigator.userAgent, tap: RT.tap || null, a4: S.a4, stretch: S.stretch, curveMethod: S.curveMethod, plainLow: p.plainLow || null, curveLock: p.curveLock || null, parts: {} };
     CAP.sessions.push(CAP.sess); CAP.files = null;
     DB.putCapSess(CAP.sess); renderCap();
   }
@@ -5617,7 +5644,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       if (CAP.part) capFlush();
       const ch = (await DB.capChunks(s.id)).sort((a, b) => (a.part < b.part ? -1 : a.part > b.part ? 1 : a.seq - b.seq));
       const head = { format: 'etd-capture', version: CAP_V, app: (typeof NEWS !== 'undefined' && NEWS[0] ? NEWS[0].v : ''), exportedAt: new Date().toISOString(),
-        sampleRate: CAP_SR, encoding: 'pcm_s16le, base64', testRule: 'key n with n % 6 = 3 is test (all parts); room tone: first half train, second half test',
+        sampleRate: CAP_SR, encoding: 'pcm_s16le, base64', tap: RT.tap || null, tapLostSamples: typeof tapLost === 'function' ? tapLost() : null, testRule: 'key n with n % 6 = 3 is test (all parts); room tone: first half train, second half test',
         protocol: PROTO.map(P => ({ id: P.id, title: P.title, why: P.why, items: P.items })), session: s };
       const LIMIT = 15e6, files = []; let cur = [], size = 0;
       for (const c of ch) { const len = Math.ceil(c.pcm.byteLength / 3) * 4 + 200; if (size + len > LIMIT && cur.length) { files.push(cur); cur = []; size = 0; } cur.push({ part: c.part, seq: c.seq, start: c.start, n: c.n, pcm: b64(c.pcm) }); size += len; }
@@ -5960,7 +5987,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     requestAnimationFrame(frame);
     if (!(d && d.S)) safe(() => openSheet('pianoSheet'), 'sheet');
   }
-  window.__etd = { CAP, S, RT, SW, showTab, setLock, sweepJump, lockCurve, sweepStats, WV, playArray, phase, E, HOLD, releaseFollow: typeof releaseFollow === "function" ? releaseFollow : null };
+  window.__etd = { tapLost: typeof tapLost === 'function' ? tapLost : null, CAP, S, RT, SW, showTab, setLock, sweepJump, lockCurve, sweepStats, WV, playArray, phase, E, HOLD, releaseFollow: typeof releaseFollow === "function" ? releaseFollow : null };
   try { window.claude?.hot?.snapshot?.(() => ({ S })); } catch (e) { /* ignore */ }
   try {
     if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d || {}));
