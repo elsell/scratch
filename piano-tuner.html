@@ -355,13 +355,15 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .plist button.cur{border-color:var(--tx)}
 .plist small{display:block;color:var(--tx3);font:10.5px var(--mono)}
 .note-s{font:11px/1.4 var(--mono);color:var(--tx2);margin:0}
-.guide .gtxt{appearance:none;border:0;background:none;color:inherit;font:inherit;text-align:left;flex:1;min-width:0;padding:2px 0;cursor:pointer;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.banner .gtxt{appearance:none;border:0;background:none;color:inherit;font:inherit;text-align:left;flex:1;min-width:0;padding:2px 0;cursor:pointer;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .mplot{position:relative;height:150px;border:1px solid var(--line);border-radius:var(--r)}
 .mlist{display:grid;gap:4px}
 .mlist button{appearance:none;text-align:left;border:1px solid var(--line);background:var(--s1);color:var(--tx);border-radius:var(--r);padding:7px 9px;cursor:pointer;font:600 13px/1.25 var(--sans);display:grid;gap:2px}
 .mlist button[aria-checked=true]{border-color:var(--tx);box-shadow:inset 3px 0 0 var(--tx)}
 .mlist small{color:var(--tx2);font:12px/1.35 var(--sans)}.mlist .mby{color:var(--tx3);font:10.5px/1.3 var(--mono)}
 .mwarn{color:var(--warn)}
+main.hasbar{display:flex;flex-direction:column;gap:6px}main.hasbar>.view{flex:1 1 0;height:auto}main.hasbar>.banner{flex:none}.present #whichBar{display:none}
+.mvrow{display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r);font:13px/1.3 var(--sans);min-height:44px;cursor:pointer}.mvrow input{width:20px;height:20px;flex:none}.mvrow small{display:block;color:var(--tx3);font:11px var(--mono)}
 .lhead{font:700 18px/1.25 var(--sans);margin:0}
 .lrow{display:grid;grid-template-columns:minmax(0,1fr) 38% 42px;gap:8px;align-items:center;font:12.5px/1.3 var(--sans)}
 .lrow i{display:block;height:8px;border-radius:4px;background:var(--s2);overflow:hidden}.lrow i b{display:block;height:100%;background:var(--tx)}
@@ -403,6 +405,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   <p><b>The microphone isn't available on this page.</b> Inside claude.ai the page can't use the microphone. Download the file and open it in Chrome or Safari, or serve it from localhost or https. The test bar below plays the built-in test piano.</p>
   <button class="btn sm" id="micMsgClose">Close</button>
 </div>
+
+<div class="banner warn" id="whichBar" role="status" hidden><button class="gtxt" id="whichTxt"></button><button class="btn sm" id="whichGo">Check</button></div>
 
 <!-- SWEEP: sampling pass (before = inharmonicity measurement) -->
 <section class="view" id="v-sweep" aria-label="Sampling pass">
@@ -619,7 +623,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="fl"><span class="lbl">Its lowest plain (unwound) string</span><select id="newPlainLow"></select><p class="note-s">Where the bass strings change from copper-wound to plain wire. The inharmonicity fit steps there. If you're not sure yet, pick "find it" and set it later in Settings.</p></div>
     <div class="fl"><span class="lbl">Pianos</span><div class="plist" id="pianoList"></div></div>
     <div class="fl"><span class="lbl">Visit</span><p class="note-s" id="visitInfo"></p>
-      <div class="rowx"><button class="btn sm" id="newVisit">New visit</button></div>
+      <div class="rowx"><button class="btn sm" id="newVisit">New visit</button><button class="btn sm" id="moveStrikes">Move strikes to another piano</button></div>
       <div class="rowx" id="newVisitConfirm" hidden><span class="note-s">Start a new visit? Before and after begin again; the tuning curve carries over.</span><button class="btn sm pri" id="newVisitYes">Start</button><button class="btn sm" id="newVisitNo">Cancel</button></div>
     </div>
   </div>
@@ -662,6 +666,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="fl"><span class="lbl">Inharmonicity over the keyboard</span><select id="mKey"></select><p class="note-s" id="mKeyTxt"></p><p class="note-s" id="mSkipTxt"></p></div>
     <div class="fl"><span class="lbl">Inharmonicity of one string</span><select id="mFit"></select><p class="note-s" id="mFitTxt"></p></div>
   </div>
+</dialog>
+<dialog id="whichSheet" aria-labelledby="whichT">
+  <div class="sh"><h2 id="whichT">Move strikes</h2><button class="btn sm" id="whichX">Close</button></div>
+  <div class="sbody" id="whichBody"></div>
 </dialog>
 <dialog id="lastSheet" aria-label="Last tuning">
   <div class="sh"><h2>Last tuning</h2><button class="btn sm" id="lastX">Close</button></div>
@@ -3154,6 +3162,68 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   E.lastTuning = { analyse, CAND, FAM, famOf, CFG, air };
 })(typeof window !== 'undefined' ? window : globalThis);
 
+/* Is this the piano that's loaded? (7.2) Compares the strings being struck now with the ones saved before.
+   Tension moves both the pitch f of a string and its inharmonicity B: B goes as 1/T, f as the square root of T. So B*f*f depends
+   only on the wire and its length, and stays put when a piano drifts, is raised in pitch or is tuned to another A4.
+   Pitch itself is never evidence. One key at a time: how likely is the difference if it is the same string, and how likely if it
+   is a string of some other piano; both with room for a wild reading, so one bad strike says almost nothing. */
+(function (g) {
+  'use strict';
+  const E = g.ETD; if (!E) return;
+  // s: how far two readings of one string differ by register; eps, wide: wild readings
+  const CFG = { kin: 0.1, shift: 0.12, wide: 1.2, bar: 7, minKeys: 5, minOdd: 4, nameBar: 8, gap: 20 * 60e3 };
+  const sKey = n => (n <= 30 ? 0.02 : n <= 45 ? 0.015 : n <= 57 ? 0.03 : n <= 69 ? 0.06 : 0.12);
+  const tau = n => (n <= 30 ? 0.6 : 0.25); // two pianos: wound strings differ far more than plain ones
+  const nrm = (x, s) => Math.exp(-0.5 * x * x / (s * s)) / (s * 2.5066282746);
+  const t3 = (x, s) => { const z = x / s; return 0.3675525969 / (s * Math.pow(1 + z * z / 3, 2)); };
+  const mid = a => { const s = a.slice().sort((p, q) => p - q), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  // one value per key: the middle of its strikes
+  function print(strikes) {
+    const by = new Map();
+    for (const s of strikes) { const r = s.r; if (!r || !(r.B > 0) || !(r.freq > 0) || !(r.nParts >= 3) || !(s.note >= 1 && s.note <= 88)) continue;
+      if (!by.has(s.note)) by.set(s.note, []); by.get(s.note).push({ v: Math.log(r.B) + 2 * Math.log(r.freq), e: Math.min(0.5, r.lnSig > 0 ? r.lnSig : 0.1) }); }
+    const out = new Map();
+    for (const [n, L] of by) { const v = mid(L.map(q => q.v)), e = mid(L.map(q => q.e)); out.set(n, { v, s: Math.hypot(sKey(n), e) / Math.sqrt(Math.min(3, L.length)), k: L.length }); }
+    return out;
+  }
+  // llr > 0: more likely another piano, < 0: more likely the same one; the natural log of how many times more likely.
+  // The share of wild readings isn't known, so it is averaged over a few values; another piano may differ in one of three ways.
+  const WILD = [[0.04, 0.45], [0.12, 0.3], [0.3, 0.17], [0.5, 0.08]], KIN = [0.45, 0.25, 0.3]; // no relation; the same model; a steady shift of the whole scale, bass and plain strings each their own
+  const SH = Array.from({ length: 17 }, (_, i) => (i - 8) * 0.125), SHP = (() => { const p = SH.map(v => nrm(v, 0.45)), t = p.reduce((a, b) => a + b, 0); return p.map(v => v / t); })();
+  const lsum = a => { const m = Math.max(...a); return m + Math.log(a.reduce((t, v) => t + Math.exp(v - m), 0)); };
+  function compare(a, b) {
+    const A = a instanceof Map ? a : print(a), H = b instanceof Map ? b : print(b), C = CFG, keys = []; let odd = 0, fit = 0;
+    const S = WILD.map(() => 0), D = KIN.map(() => WILD.map(() => 0)), G = [0, 1].map(() => WILD.map(() => SH.map(() => 0)));
+    for (const [n, q] of A) { const h = H.get(n); if (!h) continue; const d = q.v - h.v; if (Math.abs(d) > 2) { keys.push({ n, d, l: 0 }); continue; } // no two strings differ that much: a misread
+      const s = Math.max(sKey(n), Math.hypot(q.s, h.s)), w = nrm(d, C.wide), same = t3(d, s), far = nrm(d, Math.hypot(tau(n), s)), near = nrm(d, Math.hypot(C.kin, s)), shift = SH.map(v => nrm(d - v, Math.hypot(C.shift, s)));
+      WILD.forEach(([e], i) => { S[i] += Math.log((1 - e) * same + e * w); D[0][i] += Math.log((1 - e) * far + e * w); D[1][i] += Math.log((1 - e) * near + e * w); const g = G[n <= 30 ? 0 : 1][i]; for (let k = 0; k < SH.length; k++) g[k] += Math.log((1 - e) * shift[k] + e * w); });
+      const l = Math.log((0.85 * far + 0.15 * w) / (0.85 * same + 0.15 * w)); if (l > 0.5) odd++; else if (l < -0.5) fit++; keys.push({ n, d, l }); }
+    WILD.forEach((_, i) => { D[2][i] = G.reduce((t, g) => t + lsum(g[i].map((v, k) => v + Math.log(SHP[k]))), 0); });
+    const llr = keys.length ? lsum(D.flatMap((r, k) => r.map((v, i) => v + Math.log(KIN[k] * WILD[i][1])))) - lsum(S.map((v, i) => v + Math.log(WILD[i][1]))) : 0;
+    return { llr, n: keys.length, odd, fit, keys, warn: keys.length >= C.minKeys && odd >= C.minOdd && llr > C.bar, same: keys.length >= C.minKeys && llr < -C.nameBar };
+  }
+  // the latest run of strikes with no pause over 20 minutes, and everything before it
+  function split(strikes) {
+    const L = strikes.slice().sort((p, q) => p.t - q.t); let i = L.length - 1; while (i > 0 && L[i].t - L[i - 1].t <= CFG.gap) i--;
+    return { now: L.slice(Math.max(0, i)), before: L.slice(0, Math.max(0, i)) };
+  }
+  // now: today's strikes; before: the strikes saved earlier for the piano that's loaded, compared visit by visit as well, because
+  // one visit's strikes can be another piano's. kind 'other': this doesn't look like the loaded piano. kind 'mixed': it does match
+  // one earlier visit, and the visits listed don't belong with it.
+  function judge(now, before) {
+    const A = print(now), by = new Map(); for (const s of before) { if (!by.has(s.visitId)) by.set(s.visitId, []); by.get(s.visitId).push(s); }
+    const all = compare(A, before), vs = Array.from(by, ([id, l]) => Object.assign({ id }, compare(A, l))), like = vs.filter(v => v.same), odd = vs.filter(v => v.warn);
+    const kind = like.length || all.same ? (like.length && odd.length ? 'mixed' : null) : all.warn ? 'other' : null;
+    return { kind, llr: all.llr, n: all.n, odd: all.odd, visits: vs, oddVisits: kind === 'mixed' ? odd.map(v => v.id) : [] };
+  }
+  // others: [{ id, strikes }]. The one whose strings these are, if exactly that can be said
+  function name(now, others) {
+    const A = print(now), L = others.map(o => Object.assign({ id: o.id }, compare(A, o.strikes))).filter(o => o.same).sort((p, q) => p.llr - q.llr);
+    return L.length && (L.length < 2 || L[0].llr < L[1].llr - 5) ? L[0].id : null;
+  }
+  E.whichPiano = { judge, name, CFG, sKey, print, compare, split };
+})(typeof window !== 'undefined' ? window : globalThis);
+
 </script>
 <!-- New strike detector (Settings > Experiments). Inert text: nothing here is read or run while its switch is off. -->
 <script type="text/plain" id="etdNet">
@@ -3708,8 +3778,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   async function loadStrikes() {
     RT.strikes = await DB.strikesFor(S.pianoId);
     RT.clipCache.clear();
-    RT.pending = null;
-    updateCurve();
+    RT.pending = null; RT.which = null;
+    updateCurve(); whichSoon();
   }
   async function switchPiano(id) {
     stopClips();
@@ -3875,6 +3945,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     DB.putPiano(p);
     await DB.putStrike(rec);
     await pruneNote(r.note, v.id);
+    whichSoon();
   }
   async function updateStrikeFinal(id, x, sr, rf, info) {
     const meta = RT.strikes.find(s => s.id === id);
@@ -4920,6 +4991,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (S.tab !== t) RT.tabAt = performance.now();
     S.tab = t;
     $('app').setAttribute('data-tab', t);
+    safe(renderWhich, 'which');
     for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', b.getAttribute('data-tab') === t ? 'true' : 'false');
     if (RT.det) RT.det.post = t === 'sweep' ? SWEEP_POST : 0; // the sampling pass captures 1.7 s per key (Round 6 sweep eval: 1.5 s gives the full-length curve)
     syncDemoNote();
@@ -6037,8 +6109,114 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const mv = new Set(o.moved.map(q => q.n)); for (const [n, v] of pts) { P.g.fillStyle = mv.has(n) ? P.C.off : P.C.text; P.g.beginPath(); P.g.arc(P.X(n), P.Y(Math.max(-30, Math.min(30, v))), 2.6 * P.d, 0, 7); P.g.fill(); }
   }
 
+  /* ================= Is this the piano that's loaded? (7.2) A warning, and a way to move strikes to another piano ================= */
+  const WP = E && E.whichPiano;
+  RT.which = null; RT.otherStrikes = new Map(); RT.mv = null;
+  let whichT = 0;
+  function whichSoon() { if (!WP) return; clearTimeout(whichT); whichT = setTimeout(() => safe(checkWhich, 'which'), 60); } // after the strike has been shown and saved
+  function checkWhich() {
+    const p = piano(); let w = null;
+    if (p && RT.strikes.length > 4) { const q = WP.split(RT.strikes); if (q.before.length > 4) { w = WP.judge(q.now, q.before); w.now = q.now; } }
+    if (w && (!w.kind || (w.kind === 'other' && p.whichOk === curVisitId()) || (w.kind === 'mixed' && p.whichMix === w.oddVisits.slice().sort().join()))) w = null;
+    if (w) { w.piano = p.id; w.name = RT.which && RT.which.piano === p.id ? RT.which.name : null; }
+    RT.which = w; renderWhich();
+    if (w) nameOther(w).catch(e => console.error('which', e));
+  }
+  async function nameOther(w) {
+    const L = RT.pianos.filter(x => x.id !== w.piano); for (const x of L) if (!RT.otherStrikes.has(x.id)) RT.otherStrikes.set(x.id, await DB.strikesFor(x.id));
+    if (RT.which !== w) return;
+    const odd = new Set(w.oddVisits), its = w.kind === 'other' ? w.now : RT.strikes.filter(s => odd.has(s.visitId)); // the strikes that need a home
+    const id = WP.name(its, L.map(x => ({ id: x.id, strikes: RT.otherStrikes.get(x.id) || [] }))); if (w.name !== id) { w.name = id; renderWhich(); }
+  }
+  const nameOf = id => { const p = RT.pianos.find(x => x.id === id); return p ? p.name : ''; };
+  const fmtWhen = t => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const fmtDay = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  function oddDays(w) { const o = []; for (const id of w.oddVisits) for (const s of visitStrikes(id)) { const d = fmtDay(s.t); if (!o.includes(d)) o.push(d); } return o.length > 3 ? o[0] + ' to ' + o[o.length - 1] : o.join(o.length === 2 ? ' and ' : ', '); }
+  function whichText() {
+    const w = RT.which, n = nameOf(w.piano);
+    return w.kind === 'other' ? 'This may not be ' + n + '. Its saved strings don\u2019t match the ones you struck' + (w.name ? ', but ' + nameOf(w.name) + '\u2019s do.' : '.')
+      : 'Some strikes saved under ' + n + ' may be from another piano (' + oddDays(w) + ').';
+  }
+  function renderWhich() {
+    const b = $('whichBar'); if (!b) return; const on = !!RT.which && S.tab !== 'client'; b.hidden = !on; $('main').classList.toggle('hasbar', on);
+    if (on) setT('whichTxt', whichText());
+  }
+  // what can be moved: whole visits, and the latest run of strikes by itself when its visit holds older ones too
+  function moveGroups() {
+    const p = piano(), out = []; if (!p) return out; const now = RT.strikes.length ? WP.split(RT.strikes).now : [], ids = new Set(now.map(s => s.id));
+    for (const v of p.visits) { const l = visitStrikes(v.id).sort((a, b) => a.t - b.t); if (!l.length) continue;
+      const a = l.filter(s => !ids.has(s.id)), b = l.filter(s => ids.has(s.id)), put = (x, whole) => out.push({ visit: v, whole, list: x, now: x.length > 0 && ids.has(x[0].id) });
+      if (a.length && b.length) { put(a, false); put(b, false); } else put(l, true); }
+    return out;
+  }
+  function openMove() {
+    const w = RT.which, G = moveGroups();
+    RT.mv = { from: piano() && piano().id, G, on: new Set(G.map((g, i) => (w && ((w.kind === 'other' && g.now) || (w.kind === 'mixed' && w.oddVisits.includes(g.visit.id))) ? i : -1)).filter(i => i >= 0)), to: (w && w.name) || '', done: null, busy: false };
+    closeSheet('pianoSheet'); renderMove(); openSheet('whichSheet');
+  }
+  function renderMove() {
+    const m = RT.mv, box = $('whichBody'), p = piano(); if (!m || !p) return; const w = RT.which, P = (t, c) => el('p', { class: c || 'lp' }, t), kids = [];
+    setT('whichT', m.done ? 'Moved' : w && w.kind === 'other' ? 'Is this ' + p.name + '?' : 'Move strikes');
+    if (m.done) {
+      kids.push(P(m.done.n + ' strikes are now under ' + m.done.to + '.' + (m.done.switched ? ' That piano is loaded now.' : '')));
+      if (m.done.stale) {
+        const q = RT.pianos.find(x => x.id === m.from); kids.push(P(q.name + '\u2019s curve was locked with those strikes in it, so its targets still carry them.'));
+        if (!q.plainLow) kids.push(P('If you know its lowest plain (unwound) string, set it in Settings before you lock.', 'note-s'));
+        if (piano().id === q.id) kids.push(el('button', { class: 'btn pri', id: 'mvRelock', onclick: () => { lockCurve(false); lockCurve(true); m.done.stale = false; m.done.locked = (piano().curveLock || {}).n || 0; renderAll(); renderMove(); } }, 'Lock ' + q.name + ' again without them'));
+      }
+      if (m.done.locked != null) kids.push(P(p.name + ' is locked again, from ' + m.done.locked + ' keys.'));
+      box.replaceChildren(...kids); return;
+    }
+    if (w && w.kind === 'other') { kids.push(P('You struck ' + w.n + ' keys that ' + p.name + ' has saved, and too many of their strings differ. Pitch isn\u2019t counted, so drift or a pitch raise doesn\u2019t cause this. New strings can.'));
+      kids.push(el('button', { class: 'btn', id: 'mvKeep', onclick: () => { p.whichOk = curVisitId(); DB.putPiano(p); closeSheet('whichSheet'); whichSoon(); } }, 'It is ' + p.name + ', keep them here')); }
+    else if (w && w.kind === 'mixed') { kids.push(P('What you struck last matches some of the strikes saved under ' + p.name + ', but not the ones ticked below.'));
+      kids.push(el('button', { class: 'btn', id: 'mvKeep', onclick: () => { p.whichMix = w.oddVisits.slice().sort().join(); DB.putPiano(p); closeSheet('whichSheet'); whichSoon(); } }, 'They are all ' + p.name)); }
+    if (RT.storage !== 'idb') { kids.push(P('This browser isn\u2019t saving anything, so strikes can\u2019t be moved here.')); box.replaceChildren(...kids); return; }
+    if (!m.G.length) { kids.push(P('Nothing has been struck on ' + p.name + ' yet.')); box.replaceChildren(...kids); return; }
+    kids.push(el('div', { class: 'fl' }, el('span', { class: 'lbl' }, 'Strikes to move from ' + p.name), ...m.G.map((g, i) => { const c = el('input', { type: 'checkbox', onchange: e => { if (e.target.checked) m.on.add(i); else m.on.delete(i); renderMove(); } }); c.checked = m.on.has(i);
+      const a = g.list[0].t, z = g.list[g.list.length - 1].t; return el('label', { class: 'mvrow' }, c, el('span', null, fmtWhen(a) + (fmtDay(a) !== fmtDay(z) ? ' to ' + fmtDay(z) : ''), el('small', null, g.list.length + ' strikes, ' + new Set(g.list.map(s => s.note)).size + ' keys' + (g.now ? ' \u00b7 the latest' : '')))); })));
+    const sel = el('select', { id: 'mvTo', 'aria-label': 'Piano to move them to', onchange: e => { m.to = e.target.value; renderMove(); } }, ...RT.pianos.filter(x => x.id !== p.id).map(x => new Option(x.name, x.id)), new Option('A new piano', '+'));
+    if (!m.to || !Array.from(sel.options).some(o => o.value === m.to)) m.to = '+'; sel.value = m.to;
+    const nm = el('input', { type: 'text', id: 'mvName', placeholder: 'Name of the new piano', 'aria-label': 'Name of the new piano', oninput: e => { m.name = e.target.value; } }); nm.value = m.name || ''; nm.hidden = m.to !== '+';
+    kids.push(el('div', { class: 'fl' }, el('span', { class: 'lbl' }, 'Move them to'), sel, nm));
+    const n = [...m.on].reduce((t, i) => t + m.G[i].list.length, 0), go = el('button', { class: 'btn pri', id: 'mvGo', onclick: () => doMove() }, n ? 'Move ' + n + ' strikes' : 'Tick what to move'); go.disabled = !n || m.busy; kids.push(go);
+    if (m.err) kids.push(P(m.err, 'note-s mwarn'));
+    kids.push(P('Readings and audio clips move together and nothing is deleted. You can move them back the same way.', 'note-s'));
+    box.replaceChildren(...kids);
+  }
+  async function doMove() {
+    const m = RT.mv, src = piano(); if (!m || m.busy || !src || src.id !== m.from) return;
+    if (RT.cc && RT.cc.visitId) { m.err = 'Finish or cancel the client check first.'; renderMove(); return; }
+    let name = ''; if (m.to === '+') { name = (m.name || '').trim().slice(0, 80); if (!name) { m.err = 'Give the new piano a name.'; renderMove(); $('mvName').focus(); return; } }
+    m.busy = true; m.err = ''; renderMove(); const other = !!(RT.which && RT.which.kind === 'other'), G = [...m.on].map(i => m.G[i]), was = { src: src.visits.slice() };
+    const dst = m.to === '+' ? Object.assign(newPiano(name), { visits: [] }) : RT.pianos.find(x => x.id === m.to), dv = dst.visits.slice(), at = new Map(); let sv = src.visits.slice();
+    for (const g of G) { let v = g.visit; if (g.whole) sv = sv.filter(x => x.id !== v.id); else v = { id: uid(), date: new Date(g.list[0].t).toISOString() }; dv.push(v); for (const s of g.list) at.set(s.id, v.id); }
+    dv.sort((a, b) => (a.date < b.date ? -1 : 1)); if (!sv.length) sv = [{ id: uid(), date: new Date().toISOString() }];
+    const S2 = Object.assign({}, src, { visits: sv }), D2 = Object.assign({}, dst, { visits: dv });
+    try { // one transaction: either everything moves or nothing does
+      await new Promise((res, rej) => { const t = DB.idb.transaction(['strikes', 'pianos'], 'readwrite'), st = t.objectStore('strikes'); let miss = 0;
+        t.oncomplete = () => res(); t.onerror = () => rej(t.error || new Error('move failed')); t.onabort = () => rej(t.error || new Error('move stopped'));
+        for (const [id, vid] of at) { const q = st.get(id); q.onsuccess = () => { if (!q.result) { miss++; t.abort(); return; } st.put(Object.assign({}, q.result, { pianoId: dst.id, visitId: vid })); }; }
+        t.objectStore('pianos').put(S2); t.objectStore('pianos').put(D2); });
+    } catch (e) { console.error('move', e); m.busy = false; m.err = 'Nothing was moved: this device couldn\u2019t save the change. Try again.'; renderMove(); return; }
+    src.visits = sv; dst.visits = dv; if (!RT.pianos.includes(dst)) RT.pianos.push(dst);
+    const old = Date.parse((src.curveLock || {}).at || '') || 0, stale = !!old && G.some(g => g.list.some(s => s.t <= old));
+    RT.otherStrikes.clear(); RT.tgtSnap = null; RT.which = null; S.clientVisit = '';
+    await switchPiano(other ? dst.id : src.id); // a new session on the wrong piano: go on with the right one
+    m.busy = false; m.done = { n: at.size, to: dst.name, stale, switched: other }; renderMove(); renderAll();
+  }
+  function bindWhich() {
+    on('whichGo', 'click', () => openMove()); on('whichTxt', 'click', () => openMove()); on('moveStrikes', 'click', () => openMove()); on('whichX', 'click', () => closeSheet('whichSheet'));
+  }
+
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '7.2', id: '', at: '2026-12-25T13:30:00Z', items: [
+      'A warning when the piano you\u2019re striking may not be the one that\u2019s loaded. The app compares how stiff each string is with the strikes it has saved. Pitch isn\u2019t counted, so drift and pitch raises don\u2019t set it off. If the strings match another piano in your list, it says which.',
+      'It also speaks up when some saved strikes seem to belong to another piano. Check, on the warning, shows them.',
+      'Move strikes to another piano: in the Piano sheet, under Visit. Readings and audio move together, and you can move them back. If the piano\u2019s curve was locked with those strikes in it, one button locks it again without them.',
+      'The warning needs strikes on keys that were saved before, and two pianos of the same model can be too alike to tell apart. New strings can set it off.',
+      'Targets, the strike detector and the training recorder are unchanged.'] },
     { v: '7.1', id: '', at: '2026-12-25T10:28:00Z', items: [
       'Last tuning answers more often. It now has a second, less certain answer that starts with “Probably”, and it can say whether the room is wetter or drier than when the piano was tuned. The answers without “probably” are as reliable as before.',
       'Methods, inharmonicity of one string: a new choice, “longer look at the top”, reads the saved clips from C6 up over a longer ring. Two strikes of one key then agree much more often. Nothing saved changes.',
@@ -7186,7 +7364,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     on('ccStart', 'click', ccStart); on('ccStop', 'click', ccStop); on('ccSkip', 'click', () => ccAdvance(true));
     on('ccMic', 'click', () => { const b = $('btnMic'); if (b) b.click(); setTimeout(renderCc, 400); });
     on('curveMethod', 'change', e => { setMethod('curveMethod', e.target.value); renderSettings(); });
-    bindMethods();
+    bindMethods(); bindWhich();
     on('stretch', 'change', e => { S.stretch = e.target.value; saveSettings(); renderAll(); renderSettings(); });
     on('theme', 'change', e => { S.theme = e.target.value; saveSettings(); applyTheme(); relayout(); });
     on('testBarOpt', 'change', e => { S.testBar = e.target.value !== '0'; saveSettings(); renderAll(); relayout(); });
@@ -7226,7 +7404,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     requestAnimationFrame(frame);
     if (!(d && d.S)) safe(() => openSheet('pianoSheet'), 'sheet');
   }
-  window.__etd = { X, off, setMethod, methodsNow, lastTuningNow, planRaise, aimAt, updateCurve, renderMethods, openSheet, closeSheet, tapLost: typeof tapLost === 'function' ? tapLost : null, CAP, S, RT, SW, NET, setFlag, flagsOn, showTab, setLock, sweepJump, lockCurve, sweepStats, WV, playArray, phase, E, HOLD, releaseFollow: typeof releaseFollow === "function" ? releaseFollow : null };
+  window.__etd = { checkWhich, openMove, X, off, setMethod, methodsNow, lastTuningNow, planRaise, aimAt, updateCurve, renderMethods, openSheet, closeSheet, tapLost: typeof tapLost === 'function' ? tapLost : null, CAP, S, RT, SW, NET, setFlag, flagsOn, showTab, setLock, sweepJump, lockCurve, sweepStats, WV, playArray, phase, E, HOLD, releaseFollow: typeof releaseFollow === "function" ? releaseFollow : null };
   try { window.claude?.hot?.snapshot?.(() => ({ S })); } catch (e) { /* ignore */ }
   try {
     if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d || {}));
