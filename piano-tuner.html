@@ -355,6 +355,18 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .plist button.cur{border-color:var(--tx)}
 .plist small{display:block;color:var(--tx3);font:10.5px var(--mono)}
 .note-s{font:11px/1.4 var(--mono);color:var(--tx2);margin:0}
+.guide .gtxt{appearance:none;border:0;background:none;color:inherit;font:inherit;text-align:left;flex:1;min-width:0;padding:2px 0;cursor:pointer;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.mplot{position:relative;height:150px;border:1px solid var(--line);border-radius:var(--r)}
+.mlist{display:grid;gap:4px}
+.mlist button{appearance:none;text-align:left;border:1px solid var(--line);background:var(--s1);color:var(--tx);border-radius:var(--r);padding:7px 9px;cursor:pointer;font:600 13px/1.25 var(--sans);display:grid;gap:2px}
+.mlist button[aria-checked=true]{border-color:var(--tx);box-shadow:inset 3px 0 0 var(--tx)}
+.mlist small{color:var(--tx2);font:12px/1.35 var(--sans)}.mlist .mby{color:var(--tx3);font:10.5px/1.3 var(--mono)}
+.mwarn{color:var(--warn)}
+.lhead{font:700 18px/1.25 var(--sans);margin:0}
+.lrow{display:grid;grid-template-columns:minmax(0,1fr) 38% 42px;gap:8px;align-items:center;font:12.5px/1.3 var(--sans)}
+.lrow i{display:block;height:8px;border-radius:4px;background:var(--s2);overflow:hidden}.lrow i b{display:block;height:100%;background:var(--tx)}
+.lrow span:last-child{text-align:right;font:12px var(--mono)}
+.lp{margin:0;font:13px/1.45 var(--sans)}
 .notice{position:absolute;left:6px;right:6px;top:6px;z-index:5;background:var(--s1);border:1px solid var(--warn);border-radius:var(--r);padding:8px 10px;font:12px/1.35 var(--sans)}
 .notice p{margin:0 0 6px}
 /* experiments: a strip under the header while any feature flag is on */
@@ -400,6 +412,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="stat"><span class="lbl">Time</span><span class="v" id="swTime">0:00</span></div>
     <div class="stat"><span class="lbl">Strikes/key</span><span class="v" id="swSpk">–</span></div>
     <span class="sp"></span>
+    <button class="btn sm" id="swMethods">Methods</button>
+    <button class="btn sm" id="swLast">Last tuning</button>
     <button class="btn sm" id="swRestart">Restart</button>
     <button class="btn sm" id="swRedo" hidden>Redo weak</button>
   </div>
@@ -427,6 +441,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 <!-- TUNE -->
 <section class="view" id="v-tune" aria-label="Tune">
   <div class="banner" id="curveBanner" hidden><span id="curveBannerTxt">Tuning curve not locked. Run the before pass first so targets come from this piano.</span><span class="sp"></span><button class="btn sm" id="bannerGo">Sweep</button></div>
+  <div class="banner guide" id="guideBar" hidden><button class="gtxt" id="guideTxt" aria-label="Steps of this tuning order"></button><button class="btn sm" id="guidePrev" aria-label="Previous step">◀</button><button class="btn sm pri" id="guideNext">Next</button></div>
   <div class="pn stage" id="stage">
     <div class="stg">
       <div class="status s-listen" id="status" role="status" aria-live="polite">
@@ -620,7 +635,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="fl"><span class="lbl">Piano name</span><div class="rowx"><input type="text" id="pianoName"><button class="btn sm" id="pianoRename">Rename</button></div></div>
     <div class="fl"><span class="lbl">Reference A4 (Hz)</span><input type="number" id="a4" min="400" max="480" step="0.1"></div>
     <div class="fl"><span class="lbl">Targets</span><select id="stretch"><option value="measured">This piano's measured curve</option><option value="none">Equal temperament, no stretch</option><option value="light">Light stretch table</option><option value="medium">Medium stretch table</option></select></div>
-    <div class="fl"><span class="lbl">Curve method</span><select id="curveMethod"><option value="blend">Octave blend (Rigaud 2013): one octave type per register</option><option value="iw">Interval-weighted: octaves, 12ths, double octaves, fifths, fourths at once</option></select><p class="note-s">Both use this piano's measured inharmonicity. The blend builds the curve as a chain of octaves from A4, matching 2:1 in the treble, 4:2 in the middle and 6:3 to 10:5 in the bass. Interval-weighted solves for every key at once so that octaves (weighted by register as in the blend), pure twelfths and double octaves all match as closely as they can together, with fifths and fourths kept at their equal-temperament tempering, like PianoMeter-style optimised curves. The other method is drawn dotted on the Sweep curve.</p><div id="curveCmp" class="note-s"></div></div>
+    <div class="fl"><span class="lbl">Tuning methods</span><div class="rowx"><button class="btn sm pri" id="setMethods">Open Methods</button></div><p class="note-s" id="methodsNow"></p></div>
+    <div class="fl"><span class="lbl">Curve method</span><select id="curveMethod"></select><p class="note-s">Every method uses this piano's own saved measurements, so you can switch at any time. Methods has the sources, temperaments, pitch raise and tuning order. The octave blend is where the app starts; another method is drawn dotted on the Sweep curve.</p><div id="curveCmp" class="note-s"></div></div>
     <div class="fl"><span class="lbl">Lowest plain (unwound) string</span><select id="plainLow"></select><p class="note-s">The inharmonicity fit steps at this key, because wound bass strings are much less stiff for their length than plain wire. Leave on "find it" to let the fit look for the step.</p></div>
     <div class="fl"><span class="lbl">Theme</span><select id="theme"><option value="auto">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
     <div class="fl"><span class="lbl">Test bar</span><select id="testBarOpt"><option value="1">Show test piano bar</option><option value="0">Hide</option></select></div>
@@ -631,6 +647,29 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="fl"><span class="lbl">Export this piano</span><div class="rowx"><button class="btn sm" id="exportBuild">Prepare export</button><button class="btn sm pri" id="exportShare" hidden>Share</button></div><p class="note-s" id="exportInfo"></p></div>
     <div class="fl"><span class="lbl">Curve</span><p class="note-s" id="curveInfo"></p></div>
   </div>
+</dialog>
+
+<dialog id="methodsSheet" aria-label="Tuning methods">
+  <div class="sh"><h2>Methods</h2><button class="btn sm" id="mReset">Usual settings</button><button class="btn sm" id="methodsX">Close</button></div>
+  <div class="sbody">
+    <p class="note-s">All of these read the same saved strikes. Switching changes no measurement and needs no new sweep.</p>
+    <div class="fl"><span class="lbl">Tuning curve</span><div class="mplot"><canvas class="fill" id="mPlot" aria-label="Every tuning curve for this piano, the chosen one drawn heavy"></canvas></div><p class="note-s" id="mPlotTxt"></p><div class="mlist" id="mCurve" role="radiogroup" aria-label="Tuning curve"></div></div>
+    <div class="fl"><span class="lbl">Temperament</span><select id="mTemper"></select><p class="note-s" id="mTemperTxt"></p></div>
+    <div class="fl"><span class="lbl">Pitch raise</span><select id="mRaise"></select><p class="note-s" id="mRaiseTxt"></p>
+      <div class="rowx" id="mRaiseOpt"><select id="mCap" aria-label="Largest pull past the target"><option value="usual">At most 20 c wound, 35 c plain</option><option value="gentle">Gentle: at most 10 c wound, 20 c plain</option></select><select id="mKind" aria-label="Kind of piano"><option value="grand">Grand</option><option value="upright">Upright</option></select></div>
+      <p class="note-s mwarn" id="mRaiseWarn" hidden></p></div>
+    <div class="fl"><span class="lbl">Tuning order</span><select id="mOrder"></select><p class="note-s" id="mOrderTxt"></p></div>
+    <div class="fl"><span class="lbl">Inharmonicity over the keyboard</span><select id="mKey"></select><p class="note-s" id="mKeyTxt"></p></div>
+    <div class="fl"><span class="lbl">Inharmonicity of one string</span><select id="mFit"></select></div>
+  </div>
+</dialog>
+<dialog id="lastSheet" aria-label="Last tuning">
+  <div class="sh"><h2>Last tuning</h2><button class="btn sm" id="lastX">Close</button></div>
+  <div class="sbody" id="lastBody"></div>
+</dialog>
+<dialog id="stepsSheet" aria-label="Steps">
+  <div class="sh"><h2 id="stepsT">Steps</h2><button class="btn sm" id="stepsX">Close</button></div>
+  <div class="sbody"><div class="plist" id="stepsList"></div></div>
 </dialog>
 
 <script id="etdEngine">
@@ -1458,6 +1497,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   const PRIOR = { yB: -7.0, sB: -0.089, yT: -13.64, sT: 0.0926, c: 0.35, d: 0, mb: 0 };
   function modelB(n, M) {
     M = M || PRIOR;
+    if (M.Barr && M.Barr[n] > 0) return M.Barr[n]; // methods.js: a curve that is a list, not a formula
     const m = keyToMidi(n);
     const v = Math.exp(M.yB + M.sB * m) + Math.exp(M.yT + M.c + M.sT * m);
     return v * (M.mb && n < M.mb ? Math.exp(M.d) : 1);
@@ -2467,6 +2507,562 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   E.Follower = Follower; E.FP = FP;
 })(typeof window !== 'undefined' ? window : globalThis);
 
+/* Published tuning methods, side by side (7.0). Everything here only READS the stored measurements (strikes, their
+   partials, inharmonicity) and returns numbers; nothing is changed or needs re-measuring when a method is switched.
+   Sources and what was checked against them: research/*.md and tests/README.md, Round 13.
+   Notation: key n 1..88 (A4 = 49); S(n) = cents of the first partial from equal temperament, S(49) = 0;
+   c(n,k) = 600 log2((1 + k^2 B)/(1 + B)) = how far partial k sits above k times the first partial. */
+(function (g) {
+  'use strict';
+  const E = g.ETD, I = E && E.inharm;
+  if (!I) return;
+  const L2 = Math.log2, W5 = 1200 * L2(3) - 1900; // a pure twelfth is 1.955 c wider than 19 equal semitones
+  const med = a => { if (!a.length) return NaN; const s = a.slice().sort((p, q) => p - q), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  /* ================= 1. Inharmonicity of one string, from its stored partials ================= */
+  // parts: [[k, frequency, level dB, cents above k f0, used], ...] as saved with every strike.
+  // lad: straight line (f/k)^2 = a + a B k^2 with the least absolute deviation (Rigaud, David & Daudet 2011). The best
+  //      line passes through two of the points, so all pairs are tried; the residual is taken in cents.
+  function stringLAD(parts) {
+    const p = parts.map(q => ({ x: q[0] * q[0], y: Math.pow(q[1] / q[0], 2) }));
+    if (p.length < 3) return null;
+    let best = null;
+    for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) {
+      const b = (p[j].y - p[i].y) / (p[j].x - p[i].x), a = p[i].y - b * p[i].x;
+      if (!(a > 0)) continue;
+      let s = 0;
+      for (let m = 0; m < p.length && (!best || s < best.s); m++) { const v = a + b * p[m].x; s += v > 0 ? Math.abs(600 * L2(p[m].y / v)) : 1e3; }
+      if (!best || s < best.s) best = { s, B: b / a, f0: Math.sqrt(a) };
+    }
+    return best && best.B > 0 ? { B: best.B, f0: best.f0 } : null;
+  }
+  // pairs: median of the B that every pair of partials gives (Hodgkinson et al. 2009; Dixon et al. 2012), without
+  //        pairs that sit close together, which soundboard shifts upset (Ortiz-Berenguer et al. 2004).
+  function stringPairs(parts) {
+    const v = [];
+    for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+      const a = parts[i], b = parts[j]; if (b[0] < 1.5 * a[0]) continue;
+      const r = Math.pow((a[0] * b[1]) / (b[0] * a[1]), 2), B = (1 - r) / (r * a[0] * a[0] - b[0] * b[0]);
+      if (isFinite(B)) v.push(B);
+    }
+    if (v.length < 2) return null;
+    const B = med(v); if (!(B > 0)) return null;
+    return { B, f0: med(parts.map(q => q[1] / (q[0] * Math.sqrt(1 + B * q[0] * q[0])))) };
+  }
+  const STRING = [
+    { id: 'robust', name: 'Weighted line, outliers rejected', by: 'the app\u2019s own, after Hodgkinson 2009' },
+    { id: 'lad', name: 'Least absolute deviation line', by: 'Rigaud, David & Daudet 2011', fit: stringLAD },
+    { id: 'pairs', name: 'Median of all partial pairs', by: 'Hodgkinson 2009, Dixon 2012', fit: stringPairs },
+  ];
+  // B per key from all strikes: [{n, B, lnSig, count}], the same shape and rules as the app's own list
+  function measure(strikes, id) {
+    const F = STRING.find(q => q.id === id), by = new Map();
+    for (const s of strikes) {
+      const r = s.r; if (!(r && r.B > 0 && r.nParts >= 3)) continue;
+      let B = r.B;
+      if (F && F.fit && s.parts && s.parts.length >= 3) { const q = F.fit(s.parts); if (q && q.B > 1e-6 && q.B < 0.2) B = q.B; }
+      if (!by.has(s.note)) by.set(s.note, []);
+      by.get(s.note).push({ B, lnSig: r.lnSig || 1 });
+    }
+    const out = [];
+    for (const [n, L] of by) { const b = L.map(q => Math.log(q.B)).sort((p, q) => p - q), sg = L.map(q => q.lnSig).sort((p, q) => p - q);
+      out.push({ n, B: Math.exp(b[b.length >> 1]), lnSig: Math.max(0.08, sg[sg.length >> 1] / Math.sqrt(L.length)), sig: Math.max(n > 64 ? 0.08 : 0.02, /* how well real strikes of one key agree, tests Round 13 */ 1.5 * sg[sg.length >> 1] / Math.sqrt(L.length)), count: L.length }); }
+    return out;
+  }
+
+  /* ================= 2. Inharmonicity over the keyboard ================= */
+  // Every fit returns the app's usual model object; the two that are not a formula add Barr[1..88], which modelB reads.
+  // section: ln B smoothed separately on each side of the wound/plain break, as distance from the Rigaud fit, over the
+  //          nearest measured notes (published pieces: smoothing of ln B, local averaging, a real break is not smoothed).
+  function fitSection(meas, opt) {
+    const M = I.fitPiano(meas, opt), pts = meas.filter(o => o.B > 0 && isFinite(o.B));
+    if (pts.length < 4) return M;
+    const base = n => Math.log(I.modelB(n, M)), side = n => (M.mb && n < M.mb ? 0 : 1);
+    // key-to-key scatter of real strings around a smooth line (about 7 %; Shah & Valimaki 2020 report 5 to 18 %)
+    const T = 0.07, arr = new Array(89).fill(0);
+    const res = pts.map(o => { const e = o.sig || o.lnSig; return { n: o.n, r: Math.log(o.B) - base(o.n), v: e * e + T * T, s: side(o.n) }; });
+    for (let n = 1; n <= 88; n++) {
+      const near = res.filter(o => o.s === side(n)).map(o => ({ o, d: Math.abs(o.n - n) })).sort((a, b) => a.d - b.d);
+      if (!near.length) { arr[n] = Math.exp(base(n)); continue; }
+      const h = Math.max(2, near.length >= 4 ? near[3].d * 0.8 : near[near.length - 1].d + 2); // reach the nearest 4 notes
+      // robust centre first, so one bad reading cannot pull its neighbours
+      const close = near.filter(q => q.d <= 3 * h).slice(0, 9), m0 = med(close.map(q => q.o.r));
+      let sw = 1 / 0.25, sx = 0; // weak pull to the Rigaud line (sd 0.5 in ln B)
+      for (const { o, d } of close) {
+        const z = Math.abs(o.r - m0) / Math.sqrt(o.v + 0.02), w = Math.exp(-0.5 * (d / h) * (d / h)) / o.v * (z > 2 ? 2 / z : 1);
+        sw += w; sx += w * o.r;
+      }
+      const m = sx / sw, own = res.find(o => o.n === n);
+      // a string's own scatter is real: give its reading the weight it has earned (reading error against T), unless it is a stray
+      let q = m; if (own) { const v = own.v - T * T, z = Math.abs(own.r - m) / Math.sqrt(own.v); if (z < 3.5) q = m + (own.r - m) * T * T / (T * T + v); }
+      arr[n] = Math.exp(base(n) + q);
+    }
+    return Object.assign({}, M, { Barr: arr });
+  }
+  // doubling: Carpenter's patents (US 6,613,971): measured notes keep their own value; others follow a local doubling
+  //           constant averaged over up to 5 measured notes on each side (8.3 keys per doubling where nothing is known).
+  function fitDoubling(meas, opt) {
+    const M = I.fitPiano(meas, opt), pts = meas.filter(o => o.B > 0 && isFinite(o.B)).sort((a, b) => a.n - b.n);
+    if (pts.length < 2) return M;
+    const arr = new Array(89).fill(0), side = n => (M.mb && n < M.mb ? 0 : 1);
+    const at = new Map(pts.map(o => [o.n, Math.log(o.B)]));
+    for (let n = 1; n <= 88; n++) {
+      if (at.has(n)) { arr[n] = Math.exp(at.get(n)); continue; }
+      const P = pts.filter(o => side(o.n) === side(n)); if (!P.length) { arr[n] = I.modelB(n, M); continue; }
+      const lo = P.filter(o => o.n < n).slice(-5), hi = P.filter(o => o.n > n).slice(0, 5), all = lo.concat(hi);
+      const n0 = lo.length && (!hi.length || n - lo[lo.length - 1].n <= hi[0].n - n) ? lo[lo.length - 1] : hi[0];
+      const sl = all.filter(o => o !== n0).map(o => (Math.log(o.B) - Math.log(n0.B)) / (o.n - n0.n));
+      const near = lo.length && hi.length ? [(Math.log(hi[0].B) - Math.log(lo[lo.length - 1].B)) / (hi[0].n - lo[lo.length - 1].n)] : sl;
+      const k = near.length ? clamp(near.reduce((a, b) => a + b, 0) / near.length, -0.2, 0.2) : Math.LN2 / 8.3;
+      arr[n] = Math.exp(Math.log(n0.B) + k * (n - n0.n));
+    }
+    return Object.assign({}, M, { Barr: arr });
+  }
+  const KEYB = [
+    { id: 'rigaud', name: 'Two smooth lines', by: 'Rigaud, David & Daudet 2013', about: 'One line falls through the wound strings, one rises through the plain ones, with a step at the break. Works from a few keys.', fit: (m, o) => I.fitPiano(m, o) },
+    { id: 'section', name: 'Follow the readings', by: 'smoothing by section', about: 'Starts from the two lines, then follows this piano\u2019s own readings on each side of the break. Best after a full sweep.', fit: fitSection },
+    { id: 'doubling', name: 'Each string its own', by: 'Carpenter (Verituner patent)', about: 'Every measured key keeps its own reading; the rest are filled in from their neighbours. A bad reading stays in.', fit: fitDoubling },
+  ];
+
+  /* ================= 3. Tuning curves ================= */
+  function base(a4, M) {
+    const B = []; for (let n = 1; n <= 88; n++) B[n] = I.modelB(n, M);
+    return { a4, M, B, c: (n, k) => 600 * L2((1 + k * k * B[n]) / (1 + B[n])) };
+  }
+  function finish(b, S, kind, extra) {
+    const f = new Array(89).fill(0), cents = [], p1 = [];
+    for (let n = 1; n <= 88; n++) { p1[n] = S[n]; cents[n] = S[n] - 600 * L2(1 + b.B[n]); f[n] = b.a4 * Math.pow(2, (n - 49) / 12 + cents[n] / 1200); }
+    return Object.assign({ f, cents, p1, B: b.B, M: b.M, kind }, extra || {});
+  }
+  // width of the interval a:b between lower key n and upper key m, in cents from beatless (positive = wide)
+  const width = (b, S, n, m, x, y) => S[m] + b.c(m, y) + 100 * (m - n) - S[n] - b.c(n, x) - 1200 * L2(x / y);
+  // least squares over many intervals at once: rows {n, m, a, b, w, t}, plus a penalty on the third difference
+  function solve(b, rows, lam) {
+    const N = 88, A = new Float64Array(N * N), y = new Float64Array(N), add = (idx, co, rhs, w) => {
+      for (let i = 0; i < idx.length; i++) { y[idx[i]] += w * co[i] * rhs; for (let j = 0; j < idx.length; j++) A[idx[i] * N + idx[j]] += w * co[i] * co[j]; } };
+    for (const r of rows) { if (r.n < 1 || r.m > 88 || !(r.w > 0)) continue;
+      add([r.m - 1, r.n - 1], [1, -1], (r.t || 0) + b.c(r.n, r.a) - b.c(r.m, r.b) - 100 * (r.m - r.n) + 1200 * L2(r.a / r.b), r.w); }
+    for (let i = 0; i + 3 < N; i++) add([i, i + 1, i + 2, i + 3], [-1, 3, -3, 1], 0, typeof lam === 'function' ? lam(i + 1) : lam);
+    add([48], [1], 0, 1e6);
+    for (let k = 0; k < N; k++) { // Gaussian elimination, symmetric positive definite
+      const d = A[k * N + k];
+      for (let r = k + 1; r < N; r++) { const f = A[r * N + k] / d; if (!f) continue; for (let c = k; c < N; c++) A[r * N + c] -= f * A[k * N + c]; y[r] -= f * y[k]; }
+    }
+    for (let k = N - 1; k >= 0; k--) { let s = y[k]; for (let c = k + 1; c < N; c++) s -= A[k * N + c] * y[c]; y[k] = s / A[k * N + k]; }
+    const S = [0]; for (let n = 1; n <= 88; n++) S[n] = y[n - 1] - y[48];
+    return S;
+  }
+
+  // Real strings differ from their neighbours, and a curve that follows each one leaves thirds that speed up in jerks. Tuners
+  // even out the middle by ear, at partials 4 and 5. So from about C3 to E5 the 4th partials are put on a smooth line (local
+  // quadratic, about four keys each side), fading out over the next keys. Used by every curve but the app's first two.
+  function even(b, S) {
+    const v = []; for (let n = 1; n <= 88; n++) v[n] = S[n] + b.c(n, 4);
+    const out = S.slice(), D = [];
+    for (let n = 23; n <= 63; n++) {
+      const M = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]; for (let m = n - 13; m <= n + 13; m++) { const x = (m - n) / 5, w = Math.exp(-0.5 * x * x), p = [1, x, x * x]; for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) M[i][j] += w * p[i] * p[j]; M[i][3] += w * p[i] * v[m]; } }
+      for (let i = 0; i < 3; i++) for (let r = 0; r < 3; r++) if (r !== i) { const f = M[r][i] / M[i][i]; for (let c = i; c < 4; c++) M[r][c] -= f * M[i][c]; }
+      D[n] = M[0][3] / M[0][0] - v[n];
+    }
+    for (let n = 23; n <= 63; n++) out[n] = S[n] + (D[n] - D[49]) * Math.min(1, clamp((n - 22) / 6, 0, 1), clamp((64 - n) / 7, 0, 1));
+    return out;
+  }
+  // --- pure twelfths: partial 3 of a key meets partial 1 of the key 19 semitones up; 6:3 octaves take over in the low bass
+  function curveP12(a4, M) {
+    const b = base(a4, M), rows = [];
+    for (let n = 1; n <= 88; n++) { const u = clamp((n - 13) / 15, 0, 1); // 0 at A1, 1 from C3 up
+      rows.push({ n, m: n + 19, a: 3, b: 1, w: 0.05 + 0.95 * u }); rows.push({ n, m: n + 12, a: 6, b: 3, w: 1 - u }); }
+    const mb = M.mb || 27; // the jump in stiffness at the break is taken up by the wound strings, not passed up the piano in twelfths
+    return finish(b, even(b, solve(b, rows, i => (i <= mb && i + 3 >= mb ? 1e-4 : i < mb ? 0.1 : 0.5))), 'p12');
+  }
+  // --- two intervals: a smooth curve whose 6:3 octaves are beatless at the bottom and 4:1 double octaves at the top (what the
+  //     TuneLab manuals describe; their template formula is not published, so the smooth shape between is ours)
+  function curveTwo(a4, M) {
+    const b = base(a4, M), rows = [];
+    for (let n = 1; n <= 24; n++) rows.push({ n, m: n + 12, a: 6, b: 3, w: clamp((28 - n) / 16, 0.1, 1) });
+    for (let m = 61; m <= 88; m++) rows.push({ n: m - 24, m, a: 4, b: 1, w: clamp((m - 57) / 16, 0.1, 1) });
+    const mb = M.mb || 27; return finish(b, even(b, solve(b, rows, i => (i <= mb && i + 3 >= mb ? 0.01 : 5))), 'two');
+  }
+  // --- Carpenter / Verituner: a temperament octave whose 4th partials widen evenly, then each key outward as a weighted mix
+  //     of intervals to keys already set, then smoothing of the interval widths. Mix: R. Koval's table, posted 31 July 2024.
+  const T = { '2:1': [2, 1, 12], '4:2': [4, 2, 12], '6:3': [6, 3, 12], '3:1': [3, 1, 19], '6:2': [6, 2, 19], '9:3': [9, 3, 19], '4:1': [4, 1, 24], '8:2': [8, 2, 24] };
+  const KOVAL = [[1, { '6:3': 34, '9:3': 34, '8:2': 32 }], [13, { '6:3': 45, '6:2': 45, '8:2': 10 }], [19, { '6:3': 35, '6:2': 25, '8:2': 40 }], [28, { '6:3': 30, '6:2': 30, '4:2': 40 }],
+    [37, { '6:3': 30, '4:2': 40, '2:1': 30 }], [49, { '6:3': 30, '4:2': 40, '2:1': 30 }], [61, { '4:1': 30, '4:2': 30, '3:1': 40 }], [70, { '4:1': 40, '3:1': 60 }], [88, { '4:1': 40, '3:1': 60 }]];
+  function mixAt(n) {
+    let i = 0; while (i < KOVAL.length - 2 && KOVAL[i + 1][0] <= n) i++;
+    const [n0, a] = KOVAL[i], [n1, q] = KOVAL[i + 1], u = clamp((n - n0) / (n1 - n0), 0, 1), o = {};
+    for (const k of new Set(Object.keys(a).concat(Object.keys(q)))) { const w = (1 - u) * (a[k] || 0) + u * (q[k] || 0); if (w > 0) o[k] = w / 100; }
+    return o;
+  }
+  function temperVT(b, s) { // keys 37..49 (A3..A4)
+    const S = [], ratio = b.c(49, 4) / b.c(37, 4), gr = ratio > 1.0001 ? Math.log(ratio) / 12 : 0;
+    const lo = b.c(49, 2) - s, hi = b.c(49, 4); let sum = 0; const G = []; for (let i = 0; i < 12; i++) { G[i] = Math.exp(gr * i); sum += G[i]; }
+    let t = lo; for (let i = 0; i <= 12; i++) { S[37 + i] = t - b.c(37 + i, 4); t += (G[i] || 0) / sum * (hi - lo); }
+    return S;
+  }
+  function curveVT(a4, M, opt) {
+    const b = base(a4, M), S = temperVT(b, (opt && opt.s) || 0.67), mix = []; for (let n = 1; n <= 88; n++) mix[n] = mixAt(n);
+    const set = (n, up) => { let sw = 0, sx = 0; for (const k in mix[n]) { const [x, y, j] = T[k], o = up ? n - j : n + j; if (S[o] == null) continue;
+        const v = up ? S[o] + b.c(o, x) + 1200 * L2(x / y) - 100 * j - b.c(n, y) : S[o] + b.c(o, y) + 100 * j - b.c(n, x) - 1200 * L2(x / y); sw += mix[n][k]; sx += mix[n][k] * v; }
+      return sw ? sx / sw : null; };
+    for (let i = 1; i <= 39; i++) { if (37 - i >= 1) S[37 - i] = set(37 - i, false); if (49 + i <= 88) { let v = set(49 + i, true); if (v == null) v = S[49 + i - 12] + b.c(49 + i - 12, 2); S[49 + i] = v; } }
+    // smoothing: how far each interval width strays from its neighbours' (0.15, 0.35, 0.35, 0.15), corrected a little less each round
+    const wd = (n, k, up) => { const [x, y, j] = T[k], lo = up ? n - j : n, hi = lo + j; return lo < 1 || hi > 88 ? NaN : width(b, S, lo, hi, x, y); };
+    for (let it = 1; it <= 6; it++) {
+      const Z = new Array(89).fill(0);
+      for (let n = 1; n <= 88; n++) { if (n === 49) continue; let z = 0, sw = 0;
+        for (const k in mix[n]) for (const up of [true, false]) {
+          const v = [-2, -1, 0, 1, 2].map(d => (n + d < 1 || n + d > 88 ? NaN : wd(n + d, k, up))); if (v.some(q => !isFinite(q))) continue;
+          const J = 0.15 * v[0] + 0.35 * v[1] + 0.35 * v[3] + 0.15 * v[4] - v[2], w = mix[n][k]; z += w * (up ? J : -J); sw += w; }
+        if (sw) Z[n] = z / Math.max(1, sw); }
+      for (let n = 1; n <= 88; n++) S[n] += Z[n] / it;
+    }
+    const z = S[49]; for (let n = 1; n <= 88; n++) S[n] -= z;
+    return finish(b, even(b, S), 'verituner');
+  }
+  // --- Reyburn, US 5,719,343: six sampled A's, each a ladder of partials; no inharmonicity model between them.
+  //     lad(n, k): cents of partial k above k times the first partial, measured where the strike has it, else from B.
+  function curveReyburn(a4, M, ctx) {
+    const b = base(a4, M), lad = (n, k) => { const v = ctx && ctx.lad && ctx.lad(n, k); return v != null && isFinite(v) ? v : b.c(n, k); };
+    const o = Object.assign({ T: 0.66, B: 1.0, Dmax: 4.0, HT: 3 }, ctx && ctx.reyburn), S = [], P = (n, k) => S[n] + lad(n, k), K = []; // K = tuning cents at each key's listening partial
+    S[49] = 0;
+    S[37] = P(49, 2) - o.T - lad(37, 4);
+    S[25] = P(37, 3) - o.B - lad(25, 6);
+    const over = Math.max(0, -P(25, 4) - o.Dmax); S[25] += over; S[37] += over / 3;
+    const Ta = P(49, 2) - P(37, 4), Ba = P(37, 3) - P(25, 6), Da = P(49, 1) - P(25, 4);
+    const put = (n, k, v) => { S[n] = v - b.c(n, k); K[n] = v; };
+    const OW34 = P(49, 4) - P(37, 4), OW23 = P(37, 4) - P(25, 4);
+    const TC = OW23 > 0.05 && OW34 > 0.05 ? OW34 / OW23 : 1, KX = i => (Math.abs(TC - 1) < 1e-3 ? i / 12 : (Math.pow(TC, i / 12) - 1) / (TC - 1));
+    const a34 = P(37, 4), a24 = P(25, 4); K[25] = a24; K[37] = a34;
+    for (let i = 1; i < 12; i++) { put(37 + i, 4, a34 + OW34 * KX(i)); put(25 + i, 4, a24 + OW23 * KX(i)); }
+    // A5: mean of the 4:2 octave, the 2:1 octave widened by T and the double octave widened by 0.3. The patent prints all three
+    // as values of partial 2, but the last two are where partial 1 belongs; taken as printed, A5 comes out too low on a stiff piano
+    S[61] = (P(49, 4) - lad(61, 2) + (P(49, 2) + Ta) + (P(37, 4) + 0.3)) / 3;
+    S[73] = (P(61, 2) + Ta + P(49, 4)) / 2;
+    const a42 = P(49, 2), OW54 = P(61, 2) - a42; for (let i = 1; i < 12; i++) put(49 + i, 2, a42 + OW54 * (Math.pow(2, i / 12) - 1));
+    for (let i = 1; i < 12; i++) S[61 + i] = S[61] + (S[73] - S[61]) * (Math.pow(2, i / 12) - 1);
+    const a7 = P(61, 4); for (let i = 1; i <= 15; i++) S[73 + i] = S[73] + (a7 - S[73]) * (Math.pow(o.HT, i / 12) - 1) / (o.HT - 1);
+    // bass: A1 on partial 6 from 6:3, 8:4 and 6:... double octave; straight line to A2; A0 on partial 8 from 8:4, 8:2 and 8:1
+    const a16 = (P(25, 3) - 3 * Ba + (P(25, 4) - (lad(13, 8) - lad(13, 6))) + (S[37] + lad(13, 6) - lad(13, 4)) - Da) / 3;
+    S[13] = a16 - lad(13, 6);
+    const OW12 = P(25, 6) - a16; for (let i = 1; i < 12; i++) put(13 + i, 6, a16 + OW12 * i / 12);
+    const a08 = (P(13, 4) - Ba + P(25, 2) - Da + S[37] - Da) / 3; S[1] = a08 - lad(1, 8);
+    const OW1 = a08 - P(13, 8), Bq = clamp(Math.pow(OW12 / OW23, 2), 0.05, 20), KB = i => (Math.abs(Bq - 1) < 1e-3 ? i / 12 : (Math.pow(Bq, i / 12) - 1) / (Bq - 1)), a18 = P(13, 8);
+    for (let i = 1; i < 12; i++) put(13 - i, 8, a18 + OW1 * KB(i));
+    return finish(b, S, 'reyburn', { K, ladders: { S: S.slice(), Ta, Ba, Da, OW34, OW23, TC } });
+  }
+
+  // --- levels of the partials, for the two methods that listen to the whole tone: this piano's stored levels averaged over
+  //     neighbouring keys, and a plain roll-off where there are none. dB relative to each key's strongest.
+  function levels(strikes) {
+    const L = [], cnt = []; for (let n = 0; n <= 88; n++) { L[n] = {}; cnt[n] = 0; }
+    for (const s of strikes || []) { const p = s.parts; if (!p || p.length < 2) continue; const top = Math.max(...p.map(q => q[2])); cnt[s.note]++;
+      for (const q of p) (L[s.note][q[0]] = L[s.note][q[0]] || []).push(q[2] - top); }
+    return (n, k) => { let sw = 0.15, sx = 0.15 * -(k - 1) * (1 + 0.1 * n);
+      for (let m = Math.max(1, n - 4); m <= Math.min(88, n + 4); m++) { if (!cnt[m]) continue; const w = Math.exp(-0.5 * (m - n) * (m - n) / 4), v = L[m][k]; sw += w; sx += w * (v ? med(v) : -60); }
+      return Math.max(-60, sx / sw); };
+  }
+  // --- sensory dissonance (Giordano 2015): each octave is as wide as makes the two notes' partials least rough together
+  function rough(f1, a1, f2, a2, x) { // f in Hz, upper note moved by x cents
+    const m = Math.pow(2, x / 1200); let D = 0;
+    for (let i = 0; i < f1.length; i++) for (let j = 0; j < f2.length; j++) { const u = f2[j] * m, d = Math.abs(u - f1[i]), s = 0.24 / (0.021 * Math.min(f1[i], u) + 19), z = s * d; if (z > 3) continue; D += a1[i] * a2[j] * (Math.exp(-3.5 * z) - Math.exp(-5.75 * z)); }
+    return D;
+  }
+  function curveDis(a4, M, ctx) {
+    const b = base(a4, M), lev = (ctx && ctx.level) || levels([]);
+    const tone = (n, S0, K) => { const f = [], a = []; for (let k = 1; k <= K; k++) { const v = a4 * Math.pow(2, (n - 49) / 12 + (S0 + b.c(n, k)) / 1200) * k; if (v > 12000) break; f.push(v); a.push(Math.pow(10, lev(n, k) / 20)); } return [f, a]; };
+    const wide = []; // stretch of the octave above each key: first partial of n + 12 against twice the first partial of n
+    for (let n = 1; n <= 76; n++) {
+      const Kl = n <= 25 ? 16 : n <= 37 ? 10 : n <= 49 ? 8 : 6, A = tone(n, 0, Kl), U = tone(n + 12, 0, Kl >> 1);
+      let best = 0, bv = Infinity; const hi = Math.min(60, b.c(n, 8) * 1.2 + 6);
+      for (let x = -4; x <= hi; x += 0.25) { const v = rough(A[0], A[1], U[0], U[1], x); if (v < bv) { bv = v; best = x; } }
+      const h = 0.25, p = rough(A[0], A[1], U[0], U[1], best - h), q = rough(A[0], A[1], U[0], U[1], best + h), den = p - 2 * bv + q; wide[n] = best + (den > 0 ? clamp(0.5 * h * (p - q) / den, -h, h) : 0);
+    }
+    // neighbouring octaves should not jump: running median, then a light average
+    const W = []; for (let n = 1; n <= 76; n++) { const v = []; const r = Math.min(2, n - 1, 76 - n); for (let m = n - r; m <= n + r; m++) v.push(wide[m]); W[n] = med(v); }
+    const V = []; for (let n = 1; n <= 76; n++) { let s = 0, w = 0; const r = Math.min(2, n - 1, 76 - n); for (let d = -r; d <= r; d++) { const q = 3 - Math.abs(d); s += q * W[n + d]; w += q; } V[n] = s / w; }
+    const S = []; S[49] = 0; S[37] = -V[37]; for (let i = 1; i < 12; i++) S[37 + i] = S[37] * (1 - i / 12);
+    for (let n = 50; n <= 88; n++) S[n] = S[n - 12] + V[n - 12]; for (let n = 36; n >= 1; n--) S[n] = S[n + 12] - V[n];
+    return finish(b, even(b, S), 'dissonance', { wide: V });
+  }
+  // --- entropy (Hinrichsen 2012): add up every key's spectrum on a 1-cent grid and move keys, a cent at a time, while the
+  //     entropy of the sum falls. Built from the published description, not from any program's code. Spectra are this piano's
+  //     stored partials. Same start and same order every time, so the answer repeats.
+  function startEnt(b) { // octave blend it starts from: 0.3 x 4:2 + 0.7 x 2:1 going up, 6:3 turning into 10:5 going down
+    const S = [], c = b.c; S[49] = 0; S[61] = c(49, 2); S[37] = c(49, 2) - c(37, 4);
+    for (let i = 1; i < 12; i++) { S[37 + i] = S[37] * (1 - i / 12); S[49 + i] = S[61] * i / 12; }
+    for (let n = 62; n <= 88; n++) S[n] = 0.3 * (S[n - 12] + c(n - 12, 4) - c(n, 2)) + 0.7 * (S[n - 12] + c(n - 12, 2));
+    for (let n = 36; n >= 1; n--) { const u = (n - 1) / 36; S[n] = u * (S[n + 12] + c(n + 12, 3) - c(n, 6)) + (1 - u) * (S[n + 12] + c(n + 12, 5) - c(n, 10)); }
+    return S;
+  }
+  const aW = f => { const q = f * f, r = (148693636 * q * q) / ((q + 424.36) * Math.sqrt((q + 11599.29) * (q + 544496.41)) * (q + 148693636)); return 2 + 20 * Math.log10(r); };
+  function curveEnt(a4, M, ctx) {
+    const b = base(a4, M), lev = (ctx && ctx.level) || levels([]), NB = 10800, F0 = 20.601722, T0 = new Float64Array(NB), S0 = (ctx && ctx.start) || startEnt(b), S = S0.map(v => Math.round(v)), tpl = [];
+    for (let n = 1; n <= 88; n++) {
+      const li = []; let tot = 0;
+      for (let k = 1; k <= 30; k++) { const f = a4 * Math.pow(2, (n - 49) / 12) * k; if (f > 9500) break; const p = Math.pow(10, lev(n, k) / 10); tot += p; li.push([k, f, p]); }
+      tpl[n] = [];
+      for (const [k, f, p] of li) { const pw = Math.pow(10, aW(f) / 10) * p / tot; if (pw < 1e-7) continue;
+        const at = 1200 * L2(f / F0) + b.c(n, k), sg = 1731 * (55 / f + f / 2000) / f, hw = Math.ceil(3 * sg), i0 = Math.floor(at) - hw, v = new Float64Array(2 * hw + 2); let s = 0;
+        for (let i = 0; i < v.length; i++) { v[i] = Math.exp(-0.5 * Math.pow((i0 + i - at) / sg, 2)); s += v[i]; } for (let i = 0; i < v.length; i++) v[i] *= pw / s; tpl[n].push([i0, v]); }
+    }
+    const xl = x => (x > 1e-300 ? x * Math.log(x) : 0);
+    const put = (n, s, sign) => { for (const [i0, v] of tpl[n]) for (let i = 0; i < v.length; i++) { const j = i0 + i + s; if (j >= 0 && j < NB) T0[j] = Math.max(0, T0[j] + sign * v[i]); } };
+    // gain in sum(T ln T) (the entropy falls when it grows) from adding key n at shift s to what is there now
+    const gain = (n, s) => { let G = 0; const seen = new Map(); for (const [i0, v] of tpl[n]) for (let i = 0; i < v.length; i++) { const j = i0 + i + s; if (j < 0 || j >= NB) continue; seen.set(j, (seen.get(j) || 0) + v[i]); } for (const [j, v] of seen) G += xl(T0[j] + v) - xl(T0[j]); return G; };
+    const tol = n => { const P = [[1, 30], [25, 15], [49, 5], [73, 15], [85, 30], [88, 30]]; let i = 0; while (i < P.length - 2 && P[i + 1][0] <= n) i++; return P[i][1] + (P[i + 1][1] - P[i][1]) * (n - P[i][0]) / (P[i + 1][0] - P[i][0]); };
+    const H = () => { let z = 0, s = 0; for (let i = 0; i < NB; i++) { z += T0[i]; s += xl(T0[i]); } return Math.log(z) - s / z; };
+    const outward = [], up = [], down = []; for (let d = 1; d <= 48; d++) { if (49 + d <= 88) outward.push(49 + d); if (49 - d >= 1) outward.push(49 - d); } for (let n = 1; n <= 88; n++) if (n !== 49) { up.push(n); down.unshift(n); }
+    // where a search like this stops depends on the order it visits the keys: three orders, averaged
+    const sum = new Array(89).fill(0); let h0 = 0, h1 = 0, rounds = 0;
+    for (const order of [outward, up, down]) {
+      T0.fill(0); for (let n = 1; n <= 88; n++) { S[n] = Math.round(S0[n]); put(n, S[n], 1); } h0 = H();
+      for (let r = 0; r < 25; r++) { let moved = 0; rounds++;
+        for (const n of order) { put(n, S[n], -1); let best = S[n], bg = gain(n, S[n]); const t = tol(n);
+          for (let d = -6; d <= 6; d++) { const s = S[n] + d; if (!d || Math.abs(s - S0[n]) > t) continue; const q = gain(n, s); if (q > bg + 1e-12) { bg = q; best = s; } }
+          if (best !== S[n]) moved++; S[n] = best; put(n, S[n], 1); }
+        if (!moved) break; }
+      h1 = H(); for (let n = 1; n <= 88; n++) sum[n] += (S[n] - S[49]) / 3;
+    }
+    for (let n = 1; n <= 88; n++) S[n] = sum[n];
+    // the search leaves neighbouring keys a cent or two apart at random, enough to upset thirds: keep the stretch it found and
+    // average its distance from the start over about four keys each side (our addition)
+    const out = [0]; for (let n = 1; n <= 88; n++) { let w = 0, x = 0, y = 0, xx = 0, xy = 0; for (let m = Math.max(1, n - 12); m <= Math.min(88, n + 12); m++) { const d = m - n, q = Math.exp(-0.5 * d * d / 16), v = S[m] - S0[m]; w += q; x += q * d; y += q * v; xx += q * d * d; xy += q * d * v; } out[n] = S0[n] + (xx * y - x * xy) / (w * xx - x * x); } // straight line through the neighbours, so the ends are steadied too
+    const z49 = out[49]; for (let n = 1; n <= 88; n++) out[n] -= z49;
+    return finish(b, even(b, out), 'entropy', { start: S0, raw: S, h0, h1, rounds });
+  }
+
+  const CURVES = [
+    { id: 'blend', name: 'Octave blend', by: 'Rigaud, David & Daudet 2013', about: 'A chain of octaves from A4: 6:3 to 10:5 in the bass, 4:2 in the middle, 2:1 at the top.', make: (a4, M) => I.curve(a4, M) },
+    { id: 'iw', name: 'Interval-weighted', by: 'the app\u2019s own, after Verituner and PianoMeter', about: 'Octaves, twelfths, double octaves, fifths and fourths all matched at once.', make: (a4, M) => I.curveIW(a4, M) },
+    { id: 'p12', name: 'Pure twelfths', by: 'Stopper; default in CyberTuner', about: 'Every octave and a fifth is beatless; octaves end up slightly wide.', make: curveP12 },
+    { id: 'verituner', name: 'Register mix', by: 'Carpenter (Verituner patent), Koval\u2019s 2024 weights', about: 'Each key is set from two or three intervals, with a different mix in each part of the piano.', make: curveVT },
+    { id: 'reyburn', name: 'Six A\u2019s', by: 'Reyburn (CyberTuner patent)', about: 'Built from the partials of the A\u2019s alone, the rest filled in between. Quick, and only as good as those readings.', make: curveReyburn },
+    { id: 'two', name: 'Two intervals', by: 'after the TuneLab manuals', about: 'The smoothest curve that keeps 6:3 octaves clean at the bottom and double octaves clean at the top.', make: curveTwo },
+    { id: 'dissonance', name: 'Least roughness', by: 'Giordano 2015', about: 'Each octave is as wide as makes its two notes sound smoothest together, from this piano\u2019s own partials.', make: curveDis },
+    { id: 'entropy', name: 'Lowest entropy', by: 'Hinrichsen 2012', about: 'Moves keys until all the partials of the piano pile up as tightly as they can.', make: curveEnt },
+  ];
+  function curve(id, a4, M, ctx) { const q = CURVES.find(c => c.id === id) || CURVES[0]; return Object.assign(q.make(a4, M, ctx), { method: q.id }); }
+
+  /* ================= 4. Temperaments: cents from equal, A = 0, in the order A A# B C C# D D# E F F# G G# ================= */
+  const tp = (id, name, by, C, Cs, D, Ds, Ee, F, Fs, G, Gs, A, As, Bb) => ({ id, name, by, c: [A, As, Bb, C, Cs, D, Ds, Ee, F, Fs, G, Gs].map(v => v - A) });
+  const TEMPER = [
+    tp('equal', 'Equal', 'the modern standard', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    tp('koval13', 'Koval 1.3', 'nearly equal, 2000s', 1.3, -0.17, 0.52, 0.78, -0.52, 1.3, -0.35, 0.87, 0.35, 0, 1.13, -0.65),
+    tp('moore', 'Moore', 'Victorian, nearly equal', 2.5, 0, 1.5, 1, -1.5, 2, -0.5, 3, 0.5, 0, 1.5, -1),
+    tp('ebvt', 'EBVT III', 'Bremmer', 3.80, -1.29, 0.86, 1.59, -0.41, 1.84, -0.28, 3.11, 0.67, 0, 2.86, -0.03),
+    tp('coleman11', 'Coleman 11', 'Coleman 1999', 4, 1, 1, 1, -2, 5, -1, 3, 1, 0, 3, -3),
+    tp('broadwood', 'Broadwood Best', 'Victorian (Ellis no. 4)', 5, 1, 3, 3, -2, 5, 0, 5, 2, 0, 4, -1),
+    tp('young1', 'Young no. 1', '1799', 6.23, 0.12, 2.08, 4.03, -2.08, 6.11, -1.83, 4.15, 2.08, 0, 5.99, -1.96),
+    tp('young2', 'Young no. 2', '1799', 5.87, -3.91, 1.96, 0, -1.96, 3.91, -5.87, 3.91, -1.96, 0, 1.96, -3.91),
+    tp('vallotti', 'Vallotti', '18th century', 5.87, 0, 1.96, 3.91, -1.96, 7.82, -1.96, 3.91, 1.96, 0, 5.87, -3.91),
+    tp('kirnberger3', 'Kirnberger III', '1779', 10.26, 0.49, 3.42, 4.40, -3.42, 8.31, 0.49, 6.84, 2.44, 0, 6.35, -1.47),
+    tp('werck3', 'Werckmeister III', '1691', 11.73, 1.96, 3.91, 5.87, 1.96, 9.78, 0, 7.82, 3.91, 0, 7.82, 3.91),
+    tp('mean4', 'Quarter-comma meantone', 'E\u266d to G\u266f', 10.26, -13.69, 3.42, 20.53, -3.42, 13.69, -10.26, 6.84, -17.11, 0, 17.11, -6.84),
+  ];
+  const temperAt = (id, n) => { const t = TEMPER.find(q => q.id === id); return t ? t.c[(n - 1) % 12] : 0; };
+  // the same stretch with another temperament: every key moves by its note name's offset; A stays
+  function temper(cv, id) {
+    if (!cv || !id || id === 'equal') return cv;
+    const o = Object.assign({}, cv, { f: cv.f.slice(), cents: cv.cents.slice(), p1: cv.p1.slice(), temper: id });
+    for (let n = 1; n <= 88; n++) { const d = temperAt(id, n); o.cents[n] += d; o.p1[n] += d; o.f[n] *= Math.pow(2, d / 1200); }
+    return o;
+  }
+
+  /* ================= 5. Pitch raise: how far past the target to pull each string ================= */
+  // d[1..88]: cents from target before anything was tuned (negative = flat), null where not measured.
+  // Reyburn, US 5,814,748: percent per key x mean of the six keys below (their pitch before tuning).
+  const RB = [0, 4, 8].concat(new Array(23).fill(12), [35, 34, 33, 32, 31], new Array(11).fill(30), [29, 29, 28, 28, 28, 27, 27, 27, 27, 27, 27, 28, 28, 29, 29, 30, 30, 31, 32, 33, 34, 35, 36, 37], new Array(13).fill(38), [37, 35, 33, 31, 29, 27, 25, 23, 21]);
+  function filled(d) { // keys not measured: straight line between their measured neighbours, nearest at the ends
+    const o = d.slice(), I0 = []; for (let n = 1; n <= 88; n++) if (d[n] != null && isFinite(d[n])) I0.push(n);
+    if (!I0.length) return null;
+    for (let n = 1; n <= 88; n++) { if (o[n] != null && isFinite(o[n])) continue; const lo = I0.filter(q => q < n).pop(), hi = I0.find(q => q > n); o[n] = lo == null ? d[hi] : hi == null ? d[lo] : d[lo] + (d[hi] - d[lo]) * (n - lo) / (hi - lo); }
+    return o;
+  }
+  const isBass = (n, o) => n < (o.mb || 27);
+  function raiseReyburn(d, o) { const v = []; for (let n = 1; n <= 88; n++) { const pct = isBass(n, o) ? Math.min(12, RB[n - 1]) : (n < 27 ? 35 : RB[n - 1]); let s = 0, k = 0; for (let m = Math.max(1, n - 6); m < n; m++) { s += d[m]; k++; } v[n] = k ? -pct / 100 * s / k : 0; } return v; }
+  // TuneLab's classic mode: percent by section x weighted mean of the last seven readings, this key's included. The manuals say
+  // the newest counts most and the rest less and less, not by how much: 7, 6, 5, 4, 3, 2, 1 is our choice.
+  const tlPct = (n, o) => (isBass(n, o) ? 12 : n <= 59 ? 29 : n <= 71 ? 29 + 8 * (n - 59) / 12 : 37 - 23 * (n - 71) / 17);
+  function raiseTuneLab(d, o) { const v = []; for (let n = 1; n <= 88; n++) { let s = 0, w = 0; for (let i = 0; i < 7 && n - i >= 1; i++) { s += (7 - i) * d[n - i]; w += 7 - i; } v[n] = -tlPct(n, o) / 100 * s / w; } return v; }
+  // Verituner's guide: a share of the key's own flatness: 10 % wound, 30 % plain, 36 % from about F5
+  function raiseVerituner(d, o) { const v = []; for (let n = 1; n <= 88; n++) v[n] = -(isBass(n, o) ? 0.10 : n < 57 ? 0.30 : 0.36) * d[n]; return v; }
+  // Accu-Tuner IV: read one key, use a quarter of its flatness (a third on the first six plain keys) for the next eight, read again
+  function raiseSAT(d, o) { const v = []; let at = 1; const mb = o.mb || 27; for (let n = 1; n <= 88; n++) { if (n === mb || n === mb + 6 || n - at >= 8) at = n; v[n] = -(n >= mb && n < mb + 6 ? 0.33 : 0.25) * d[at]; } return v; }
+  // Hinrichsen & Wick 2016: how much each key drops when another is raised 1 cent, from bridge bending and tilting; mean 22 %.
+  // Written from the published geometry (string lengths, bridge positions). Keys already tuned no longer count.
+  const mats = {};
+  function matrix(kind, nb) {
+    const id = kind + nb; if (mats[id]) return mats[id];
+    const G = kind === 'upright' ? { hi: 1200, lo: 50, bass: 1200, rest: 100, left: 450, right: 50, shift: 10 } : { hi: 1200, lo: 50, bass: 1250, rest: 100, left: 500, right: 30, shift: 3 };
+    const K = 88, R = new Float64Array(K * K);
+    // treble speaking length (g + h k) 2^(-k/12), fixed by the lengths of the first and last plain key
+    const p = G.hi * Math.pow(2, nb / 12), q = G.lo * Math.pow(2, (K - 1) / 12), h = (q - p) / (K - 1 - nb), g0 = p - h * nb, len = k => (k < nb ? G.bass : (g0 + h * k) * Math.pow(2, -k / 12));
+    const pos = []; pos[nb] = G.left; for (let k = nb + 1; k < K; k++) pos[k] = pos[k - 1] + Math.hypot(13.6, len(k) - len(k - 1));
+    const tot = pos[K - 1] + G.right, on = k => pos[k < nb ? k + nb + G.shift : k], strings = k => (k < 8 ? 1 : k < nb ? 2 : 3);
+    const bend = (j, k) => { const x = Math.min(on(j), on(k)), b = tot - Math.max(on(j), on(k)); return (b / tot) * x * (tot * tot - x * x - b * b); }; // beam on two supports, load at the other key
+    let sum = 0; for (let j = 0; j < K; j++) for (let k = 0; k < K; k++) sum += R[j * K + k] = strings(k) * bend(j, k) / (len(j) + G.rest);
+    const mean = 0.22, a = 0.8 * mean / (sum / K); let inv = nb / G.bass; for (let k = nb; k < K; k++) inv += 1 / len(k);
+    const tilt = mean * 0.2 / (Math.sqrt(2 * 3.141) * 20 * (inv / K) * 0.7);
+    for (let j = 0; j < K; j++) for (let k = 0; k < K; k++) R[j * K + k] = a * R[j * K + k] + ((j < nb) === (k < nb) ? tilt * Math.exp(-(j - k) * (j - k) / 800) / len(j) : 0);
+    return (mats[id] = R);
+  }
+  function raiseMatrix(d, o) { const nb = clamp((o.mb || 29) - 1, 12, 40), R = matrix(o.kind === 'upright' ? 'upright' : 'grand', nb), v = []; for (let n = 1; n <= 88; n++) { let s = 0; for (let k = 1; k <= 88; k++) if (!(o.done && o.done[k]) || k === n) s += R[(n - 1) * 88 + k - 1] * d[k]; v[n] = -s; } return v; }
+  const RAISE = [
+    { id: 'off', name: 'Off', by: '', about: 'Tune straight to the target.' },
+    { id: 'reyburn', name: 'Six keys below', by: 'Reyburn (CyberTuner patent)', order: 'up', about: 'A percentage for every key times how flat the six keys below were. Made for tuning A0 up to C8, unisons as you go.', fn: raiseReyburn },
+    { id: 'tunelab', name: 'Last seven readings', by: 'TuneLab manual, classic mode', order: 'up', about: 'Percentages by section times a fading average of the last seven keys. A0 up to C8, unisons as you go.', fn: raiseTuneLab },
+    { id: 'verituner', name: 'Own flatness', by: 'Verituner guide', order: 'tenor', about: '10 % of the key\u2019s own flatness on wound strings, 30 % on plain, 36 % from F5. Tenor up to C8, then the bass down.', fn: raiseVerituner },
+    { id: 'sat', name: 'Every eighth key', by: 'Accu-Tuner manual', order: 'up', about: 'A quarter of one key\u2019s flatness for the next eight, a third just above the break.', fn: raiseSAT },
+    { id: 'matrix', name: 'Bridge model', by: 'Hinrichsen & Wick 2016', order: '', about: 'Works out how the bridge gives as each string is pulled up. Any order; what is already tuned stops counting. Pulls less past the target than the others.', fn: raiseMatrix },
+  ];
+  // caps in cents past the target: [wound, plain]. pianoscope's published defaults, and a gentler pair for old strings
+  const CAPS = { usual: [20, 35], gentle: [10, 20] };
+  // returns { over[1..88], capped[1..88], d (filled), median }: over is what to add to the target
+  function raise(id, d, o) {
+    const q = RAISE.find(r => r.id === id); o = o || {}; const D = filled(d); if (!q || !q.fn || !D) return null;
+    const v = q.fn(D, o), cap = CAPS[o.cap] || CAPS.usual, over = [], capped = [];
+    for (let n = 1; n <= 88; n++) { const c = isBass(n, o) ? cap[0] : cap[1]; over[n] = clamp(v[n], -c, c); capped[n] = Math.abs(v[n]) > c + 1e-9; }
+    return { id, over, raw: v, capped, d: D, median: med(D.slice(1)) };
+  }
+  // what the manuals agree on about passes, from the median offset
+  function passes(m) { const a = Math.abs(m); if (a < 3) return 'Close to pitch: tune straight to the target.'; if (a <= 10) return 'One pass, straight to the target or with a small pitch raise.'; if (a <= 25) return 'One pass with the pitch raise on, then a fine pass.'; if (a <= 50) return 'A pass with the pitch raise on, then sweep again and fine tune.'; return 'Over 50 cents off: a rough pass first, then sweep again (inharmonicity changes too), then tune. Old or rusty strings can break.'; }
+
+  /* ================= 6. Tuning order ================= */
+  const N = {}; for (let n = 1; n <= 88; n++) { const nm = ['A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#'][(n - 1) % 12] + Math.floor((n + 8) / 12); N[nm] = n; }
+  // beats per second of an interval on a curve: partial b of the upper key less partial a of the lower (negative = narrow)
+  const pf = (cv, n, k) => cv.f[n] * k * Math.sqrt(1 + cv.B[n] * k * k);
+  const beats = (cv, n, m, a, b) => pf(cv, m, b) - pf(cv, n, a);
+  const RATIO = { 3: [6, 5], 4: [5, 4], 5: [4, 3], 7: [3, 2], 8: [8, 5], 9: [5, 3], 12: [4, 2], 24: [4, 1] }; // by semitones
+  const iv = (lo, hi) => { const r = RATIO[N[hi] - N[lo]]; return { lo: N[lo], hi: N[hi], a: r[0], b: r[1] }; };
+  const st = (n, how, chk) => ({ n: N[n], how, chk: (chk || []).map(q => (Array.isArray(q[0]) ? { less: iv(...q[0]), mid: iv(...q[1]), more: iv(...q[2]) } : { mid: iv(...q) })) });
+  const SANDERSON = [st('A4', 'to the fork or its target'), st('A3', 'from A4, 4:2 octave a cent wide', [['A3', 'A4']]), st('A2', 'from A3, 6:3 octave a cent wide', [['A2', 'A3']]),
+    st('F3', 'down from A3', [['F3', 'A3']]), st('C#3', 'down from F3', [['C#3', 'F3'], ['A2', 'C#3']]), st('C#4', 'up from A3', [['A3', 'C#4']]), st('F4', 'up from C#4', [['C#4', 'F4'], ['F4', 'A4']]),
+    st('A#3', 'up a fourth from F3', [['F3', 'A#3']]), st('F#3', 'down a third from A#3', [['F#3', 'A#3']]), st('B3', 'up a fourth from F#3', [['F#3', 'B3']]), st('G#3', 'down a fourth from C#4', [['G#3', 'C#4']]),
+    st('C4', 'up a third from G#3', [['G#3', 'C4']]), st('G3', 'down a fourth from C4, then check G3\u2013B3: a quarter of its error belongs to each fourth', [['G3', 'C4'], ['G3', 'B3']])];
+  const CERISANO = [st('A4', 'to the fork or its target'), st('A3', 'from A4, a still octave', [['A3', 'A4']]), st('F3', 'below A3', [['F3', 'A3']]), st('C#4', 'above A3: the thirds speed up evenly', [['A3', 'C#4']]), st('F4', 'above C#4', [['C#4', 'F4'], ['F4', 'A4']]),
+    st('D4', 'sixth from F3', [[['F3', 'A3'], ['F3', 'D4'], ['A3', 'C#4']]]), st('G#3', 'minor third from F3', [[['A3', 'C#4'], ['F3', 'G#3'], ['C#4', 'F4']]]), st('C4', 'minor third from A3', [[['C#4', 'F4'], ['A3', 'C4'], ['F4', 'A4']]]),
+    st('A#3', 'third below D4', [[['A3', 'C#4'], ['A#3', 'D4'], ['F3', 'G#3']]]), st('F#3', 'third below A#3', [[['F3', 'A3'], ['F#3', 'A#3'], ['F3', 'D4']]]), st('D#4', 'sixth from F#3', [[['F#3', 'A#3'], ['F#3', 'D#4'], ['A#3', 'C#4']]]),
+    st('B3', 'third below D#4', [[['A3', 'C#4'], ['B3', 'D#4'], ['C#4', 'F4']]]), st('G3', 'third below B3', [[['F3', 'A3'], ['G3', 'B3'], ['A3', 'C#4']]]), st('E4', 'sixth from G3', [[['G3', 'B3'], ['G3', 'E4'], ['B3', 'D#4']]])];
+  const ROEDER = [st('A4', 'to the fork or its target'), st('A3', 'octave below A4', [['A3', 'A4']]), st('D4', 'fourth above A3', [['A3', 'D4'], ['D4', 'A4']]), st('E4', 'fifth above A3', [['A3', 'E4'], ['E4', 'A4']]), st('B3', 'fourth below E4', [['B3', 'E4']]), st('F#4', 'fifth above B3', [['B3', 'F#4']]),
+    st('C#4', 'fourth below F#4', [['C#4', 'F#4']]), st('G#4', 'fifth above C#4', [['C#4', 'G#4']]), st('D#4', 'fourth below G#4', [['D#4', 'G#4']]), st('A#3', 'fourth below D#4', [['A#3', 'D#4']]), st('F4', 'fifth above A#3', [['A#3', 'F4']]), st('C4', 'fourth below F4', [['C4', 'F4']]), st('G4', 'fifth above C4, then check D4\u2013G4', [['C4', 'G4'], ['D4', 'G4']])];
+  // after a temperament: octaves up to C8, then down to A0, then the other strings of each unison
+  function after(T0) { const done = new Set(T0.map(s => s.n)), out = T0.slice(); for (let n = N.A3; n <= 88; n++) if (!done.has(n)) { out.push({ n, how: 'octave from ' + nameOf(n - 12), chk: [] }); done.add(n); } for (let n = 88; n >= 1; n--) if (!done.has(n)) { out.push({ n, how: 'octave from ' + nameOf(n + 12), chk: [] }); done.add(n); } return out; }
+  const nameOf = n => E.noteName(n);
+  const ORDERS = [
+    { id: 'free', name: 'My own order', by: '', about: 'No guide. Strike any key.' },
+    { id: 'up', name: 'A0 up to C8', by: 'CyberTuner, TuneLab, pianoscope', about: 'Every key in turn with its unisons. What most pitch raise tables assume.', steps: () => Array.from({ length: 88 }, (_, i) => ({ n: i + 1, how: '', chk: [] })) },
+    { id: 'tenor', name: 'Tenor up, then bass down', by: 'Verituner, PianoMeter', about: 'From the lowest plain string to C8, then from the top of the bass down to A0.', steps: o => { const mb = clamp((o && o.mb) || 27, 2, 52), a = []; for (let n = mb; n <= 88; n++) a.push({ n, how: '', chk: [] }); for (let n = mb - 1; n >= 1; n--) a.push({ n, how: '', chk: [] }); return a; } },
+    { id: 'sanderson', name: 'Temperament in thirds', by: 'Sanderson & Baldassin', strip: true, about: 'Two octaves of A split into stacked thirds, then fourths. Errors show up at the last step and are shared out.', steps: () => after(SANDERSON) },
+    { id: 'cerisano', name: 'Beat windows', by: 'Cerisano 2015', strip: true, about: 'Each new key must beat faster than one interval and slower than another, so every step is a yes or no.', steps: () => after(CERISANO) },
+    { id: 'roeder', name: 'Fourths and fifths', by: 'the traditional chain, as Roeder gives it', strip: true, about: 'A3 to A4 by fourths and fifths, back to where it began.', steps: () => after(ROEDER) },
+  ];
+
+  E.methods = { STRING, KEYB, CURVES, TEMPER, RAISE, ORDERS, CAPS, measure, stringLAD, stringPairs, curve, temper, temperAt, raise, passes, matrix, beats, levels, startEnt, temperVT, base, width, rough, key: N, _: { fitSection, fitDoubling, curveReyburn, curveEnt, curveDis, solve, RB, curveVT } };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* How was this piano tuned last time? (7.0) From one sweep of an out-of-tune piano: which family of temperament, whether the
+   octaves were stretched, a range for A4, whether the air got wetter or drier, and which strings moved on their own.
+   What makes it possible: a temperament repeats every 12 keys and drift does not. The reading of each key is taken as
+     last tuning (level + stretch + temperament + the tuner's own slips by note name)
+     + smooth drift (humidity, strongest just above the wound strings; age; steps) + scatter with a heavy tail
+   and every pair of temperament and stretch is weighed against the same drift. No published method exists; the drift sizes
+   come from research/drift-unisons-past-tuning.md, where several are marked as guesses. Tests: tests/README.md, Round 13. */
+(function (g) {
+  'use strict';
+  const E = g.ETD, X = E && E.methods;
+  if (!X) return;
+  // cents from equal, A = 0, order A A# B C ... G#; sixth-comma meantone is only used here
+  const m6 = (() => { const q = 701.955 - 21.506 / 6, o = new Array(12).fill(0), put = (i, pc) => { o[pc] = ((i * q - 100 * ((pc - 0 + 12) % 12)) % 1200 + 1800) % 1200 - 600; };
+    // fifths from A: up to G# (A E B F# C# G#), down to Eb (D G C F Bb Eb)
+    [[0, 0], [1, 7], [2, 2], [3, 9], [4, 4], [5, 11], [-1, 5], [-2, 10], [-3, 3], [-4, 8], [-5, 1], [-6, 6]].forEach(([i, pc]) => put(i, pc)); return o; })();
+  const FAM = { equal: 'equal or nearly equal', mild: 'mildly unequal', strong: 'strongly unequal', meantone: 'meantone' };
+  const famOf = { equal: 'equal', koval13: 'equal', moore: 'equal', ebvt: 'mild', coleman11: 'mild', broadwood: 'mild', young1: 'mild', young2: 'mild', vallotti: 'mild', kirnberger3: 'strong', werck3: 'strong', mean6: 'meantone', mean4: 'meantone' };
+  const CAND = X.TEMPER.map(t => ({ id: t.id, name: t.name, c: t.c, fam: famOf[t.id] })).concat([{ id: 'mean6', name: 'Sixth-comma meantone', c: m6, fam: 'meantone' }]);
+  const nFam = {}; for (const c of CAND) nFam[c.fam] = (nFam[c.fam] || 0) + 1;
+  const pc = n => (n - 1) % 12;
+  // how sure it has to be before it says anything; set on practice pianos only (seeds 1 to 4)
+  const CFG = { bar: { equal: 0.92, mild: 0.97, strong: 0.96, meantone: 0.9 }, pStretch: 0.93, zAir: 2.5, minAir: 4, minKeys: 40, maxScatter: 9, a4lo: -17, a4hi: 42, zMoved: 5, movedMin: 7 };
+
+  // shape of a humidity change over the keys: 1 in the middle, more just above the wound strings, less in bass and top
+  const air = (n, mb) => { const top = n > 64 ? 1 - 0.5 * Math.min(1, (n - 64) / 20) : 1; return n < mb ? 0.8 : top * (1 + 1.4 * Math.exp(-(n - mb) / 5)); };
+  function cholesky(A, N) { for (let j = 0; j < N; j++) { let d = A[j * N + j]; for (let k = 0; k < j; k++) d -= A[j * N + k] * A[j * N + k]; if (!(d > 0)) return false; d = Math.sqrt(d); A[j * N + j] = d; for (let i = j + 1; i < N; i++) { let s = A[i * N + j]; for (let k = 0; k < j; k++) s -= A[i * N + k] * A[j * N + k]; A[i * N + j] = s / d; } } return true; }
+  function white(L, N, v) { const x = new Float64Array(N); for (let i = 0; i < N; i++) { let s = v[i]; for (let k = 0; k < i; k++) s -= L[i * N + k] * x[k]; x[i] = s / L[i * N + i]; } return x; }
+  const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+  const topM = n => (n > 64 ? 1 + 1.6 * (n - 64) / 24 : 1); // the top octaves are never set or held as closely
+
+  // smooth part of the covariance between keys; pcSd: freedom of each note name, in every octave alike
+  function smooth(ks, mb, pcSd) {
+    const N = ks.length, C = new Float64Array(N * N), am = ks.map(n => air(n, mb)), wide = n => 1.5 + 9 * Math.pow(Math.abs(n - 46) / 42, 2);
+    for (let i = 0; i < N; i++) for (let j = 0; j <= i; j++) {
+      const a = ks[i], b = ks[j], d = a - b;
+      let v = 1600 + 25 * am[i] * am[j] + wide(a) * wide(b) * Math.exp(-0.5 * d * d / 225) + 4 * Math.exp(-0.5 * d * d / 25);
+      v += 0.3 * Math.min(a, b); // small steps anywhere (struts): a slow random walk
+      if (a >= mb && b >= mb) v += 12; // a step at the wound/plain break
+      if (pc(a) === pc(b)) v += pcSd * pcSd;
+      C[i * N + j] = C[j * N + i] = v;
+    }
+    return C;
+  }
+  // scatter and each key's weight, with every note name free: heavy-tailed noise (4 degrees of freedom) by reweighting
+  function scatter(ks, y, sg, mb) {
+    const N = ks.length, K = smooth(ks, mb, 8), w = new Float64Array(N).fill(1); let s = 4, nv = new Float64Array(N), res = null, L = null;
+    for (let it = 0; it < 14; it++) {
+      const A = Float64Array.from(K); for (let i = 0; i < N; i++) { nv[i] = Math.pow(s * topM(ks[i]), 2) / w[i] + sg[i] * sg[i]; A[i * N + i] += nv[i]; }
+      if (!cholesky(A, N)) return null; L = A;
+      // residual of the noise part, and its variance: e = D C^-1 y, var = D - D C^-1 D
+      const z = white(A, N, y), al = new Float64Array(N); for (let i = N - 1; i >= 0; i--) { let q = z[i]; for (let k = i + 1; k < N; k++) q -= A[k * N + i] * al[k]; al[i] = q / A[i * N + i]; }
+      let num = 0, den = 0; res = new Float64Array(N);
+      for (let i = 0; i < N; i++) { const u = new Float64Array(N); u[i] = 1; const h = white(A, N, u), ci = dot(h, h), e = nv[i] * al[i], ve = Math.max(0, nv[i] - nv[i] * nv[i] * ci), m2 = topM(ks[i]) * topM(ks[i]);
+        res[i] = e; const r2 = (e * e + ve) / m2; w[i] = 5 / (4 + r2 / (s * s)); num += w[i] * r2; den++; }
+      const s1 = Math.max(0.6, Math.sqrt(num / den)); if (Math.abs(s1 - s) < 0.01) { s = s1; break; } s = s1;
+    }
+    return { s, w, nv, res };
+  }
+
+  /* keys: [{ n, y, sigma }] y = cents of the first partial from equal temperament at A4 = 440.
+     opt: { mb: lowest plain string, stretch: p1 curve [1..88] of this piano (any stretch method, equal temperament) } */
+  function analyse(keys, opt) {
+    opt = opt || {}; const C = Object.assign({}, CFG, opt.cfg);
+    const list = keys.filter(k => k && isFinite(k.y) && k.n >= 1 && k.n <= 88).sort((a, b) => a.n - b.n), N = list.length, out = { keys: N, ok: false };
+    if (N < C.minKeys) { out.why = 'It needs at least ' + C.minKeys + ' keys of the sweep, and has ' + N + '.'; return out; }
+    const mb = opt.mb || 27, ks = list.map(k => k.n), sg = list.map(k => Math.max(0.3, Math.min(6, k.sigma || 0.5))), raw = Float64Array.from(list.map(k => k.y)), St = opt.stretch || new Array(89).fill(0);
+    const level = med(list.filter(k => k.n >= 37 && k.n <= 61).map(k => k.y - (St[k.n] || 0)));
+    const y0 = isFinite(level) ? level : med(list.map(k => k.y)), y = raw.map((v, i) => v - y0 - (St[ks[i]] || 0)); // about a stretched tuning
+    const sc = scatter(ks, y, sg, mb); if (!sc) { out.why = 'The readings could not be fitted.'; return out; }
+    out.scatter = sc.s; out.level = y0; out.ok = true;
+    // --- weigh every temperament and stretch against the same drift
+    const A = smooth(ks, mb, 1.4); for (let i = 0; i < N; i++) A[i * N + i] += sc.nv[i]; if (!cholesky(A, N)) { out.ok = false; return out; }
+    const F = smooth(ks, mb, 7); for (let i = 0; i < N; i++) F[i * N + i] += sc.nv[i]; cholesky(F, N);
+    const AL = [0, 0.6, 1, 1.4], rows = [], ld = M => { let s = 0; for (let i = 0; i < N; i++) s += Math.log(M[i * N + i]); return s; };
+    const wy = white(A, N, y), wS = white(A, N, ks.map(n => St[n] || 0)); // y is relative to stretch 1
+    const fy = white(F, N, y), fS = white(F, N, ks.map(n => St[n] || 0));
+    for (const c of CAND) { const wT = white(A, N, ks.map(n => c.c[pc(n)])); for (const a of AL) { const r = new Float64Array(N); for (let i = 0; i < N; i++) r[i] = wy[i] - (a - 1) * wS[i] - wT[i]; rows.push({ c, a, l: -0.5 * dot(r, r) - ld(A) - Math.log(nFam[c.fam]) + Math.log(a === 0 ? 0.4 : 0.2) }); } }
+    for (const a of AL) { const r = new Float64Array(N); for (let i = 0; i < N; i++) r[i] = fy[i] - (a - 1) * fS[i]; rows.push({ c: { id: 'other', name: 'none of the known ones', fam: 'other' }, a, l: -0.5 * dot(r, r) - ld(F) + Math.log(a === 0 ? 0.4 : 0.2) + Math.log(0.5) }); }
+    const top = Math.max(...rows.map(r => r.l)); let Z = 0; for (const r of rows) { r.p = Math.exp(r.l - top); Z += r.p; } for (const r of rows) r.p /= Z;
+    const pf = {}, pt = {}, ps = {}; for (const r of rows) { pf[r.c.fam] = (pf[r.c.fam] || 0) + r.p; pt[r.c.id] = (pt[r.c.id] || 0) + r.p; ps[r.a] = (ps[r.a] || 0) + r.p; }
+    const best = Object.keys(pf).sort((a, b) => pf[b] - pf[a])[0], noisy = sc.s > C.maxScatter;
+    out.families = pf; out.temperaments = Object.keys(pt).map(id => ({ id, name: (CAND.find(c => c.id === id) || { name: 'none of the known ones' }).name, p: pt[id] })).sort((a, b) => b.p - a.p);
+    out.family = !noisy && best !== 'other' && pf[best] >= C.bar[best] ? best : null; out.familyName = out.family ? FAM[out.family] : null; out.pFamily = pf[best];
+    out.ruledOut = noisy ? [] : Object.keys(FAM).filter(f => pf[f] < 0.01); // families the readings speak against
+    // --- stretch
+    out.pPlain = ps[0]; out.stretch = noisy ? null : ps[0] >= C.pStretch ? 'none' : ps[0] <= 1 - C.pStretch ? 'stretched' : null;
+    // --- wetter or drier: the part of the drift shaped like a humidity change, given the likeliest tuning
+    const b0 = rows.reduce((a, b) => (b.p > a.p ? b : a)), M = b0.c.id === 'other' ? F : A, tc = b0.c.c || new Array(12).fill(0);
+    const r0 = ks.map((n, i) => y[i] - (b0.a - 1) * (St[n] || 0) - tc[pc(n)]), wr = white(M, N, r0), wa = white(M, N, ks.map(n => air(n, mb)));
+    const vH = 25 - 625 * dot(wa, wa), mH = 25 * dot(wa, wr); out.air = { c: mH, sd: Math.sqrt(Math.max(0.01, vH)), z: mH / Math.sqrt(Math.max(0.01, vH)) };
+    out.airSays = !noisy && ks.some(n => n >= mb && n <= mb + 4) && Math.abs(mH) > C.zAir * out.air.sd && Math.abs(mH) > C.minAir ? (mH > 0 ? 'wetter' : 'drier') : null;
+    // --- A4: how flat or sharp the middle is now, and how far drift usually takes it
+    out.now = 440 * Math.pow(2, y0 / 1200); out.a4 = [440 * Math.pow(2, (y0 + C.a4lo) / 1200), 440 * Math.pow(2, (y0 + C.a4hi) / 1200)];
+    // --- strings that moved on their own
+    out.moved = ks.map((n, i) => ({ n, c: sc.res[i], z: Math.abs(sc.res[i]) / Math.hypot(sc.s * topM(n), sg[i]) })).filter(q => q.z > C.zMoved && Math.abs(q.c) > C.movedMin * topM(q.n));
+    return out;
+  }
+  const med = a => { if (!a.length) return NaN; const s = a.slice().sort((p, q) => p - q), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  E.lastTuning = { analyse, CAND, FAM, famOf, CFG, air };
+})(typeof window !== 'undefined' ? window : globalThis);
+
 </script>
 <!-- New strike detector (Settings > Experiments). Inert text: nothing here is read or run while its switch is off. -->
 <script type="text/plain" id="etdNet">
@@ -2526,13 +3122,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const plan = j.nets.map(o => { const m = {}; for (const k in o) m[k] = { at: need(o[k].shape ? o[k].shape.reduce((a, b) => a * b, 1) : o[k].length), shape: o[k].shape || [o[k].length] }; return m; });
     const mx = f => Math.max(...j.nets.map(f)), C1 = mx(o => o['c1.weight'].shape[0]), D = mx(o => o['l1.weight'].shape[0]), D2 = mx(o => o['l2.weight'].shape[0]), nH = j.H.length;
     const PAD = 4, w = { x: need((NB + 2 * PAD) * NC), a: need((NB + 2 * PAD) * C1), b: need(NB * C1), in1: need(C1 * nH + 8), h: need(88 * D), r: need(88 * 32), in2: need(D + 32 * REL.length), z: need(88 * D2), y: need(2 * D2 + 4), q: need(32), t: need(4) };
-    let mem, mv, simd = false;
+    let mem, mv, simd = false, why = noWasm ? 'not asked for' : '';
     if (!noWasm) try {
       const memory = new WebAssembly.Memory({ initial: Math.ceil(floats * 4 / 65536) + 1 });
       const bin = Uint8Array.from(atob(KERNEL), c => c.charCodeAt(0));
       const inst = new WebAssembly.Instance(new WebAssembly.Module(bin), { e: { m: memory } });
       mem = new Float32Array(memory.buffer); mv = (W, X, B, O, R, C, relu) => inst.exports.mv(W * 4, X * 4, B * 4, O * 4, R, C, relu); simd = true;
-    } catch (e) { mem = null; }
+    } catch (e) { mem = null; why = (typeof WebAssembly === 'undefined' ? 'no WebAssembly here: ' : '') + String(e && e.name + ': ' + e.message).slice(0, 120); }
     if (!mem) {
       mem = new Float32Array(floats);
       mv = (W, X, B, O, R, C, relu) => { const M = mem, C4 = C & ~3; for (let r = 0, p = W; r < R; r++) { let a = 0, b = 0, c = 0, d = 0, i = 0; for (; i < C4; i += 4, p += 4) { a += M[p] * M[X + i]; b += M[p + 1] * M[X + i + 1]; c += M[p + 2] * M[X + i + 2]; d += M[p + 3] * M[X + i + 3]; } for (; i < C; i++, p++) a += M[p] * M[X + i]; const s = M[B + r] + a + b + c + d; M[O + r] = relu && s < 0 ? 0 : s; } };
@@ -2545,7 +3141,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         mem[at + r * C + d] = (bin.charCodeAt(r * C + c) << 24 >> 24) * v.s[r]; } } });
     const ix = new Int32Array(88 * nH);
     for (let n = 1; n <= 88; n++) j.H.forEach((h, i) => { const b = Math.round(2 + 3 * (n - 1) + 36 * Math.log2(h * Math.sqrt(1 + Bg(n) * h * h))); ix[(n - 1) * nH + i] = b < 0 || b >= NB ? -1 : b; });
-    return { nets: plan, mem, mv, w, ix, nH, PAD, simd, wTree: j.wTree != null ? j.wTree : 0.2 };
+    return { nets: plan, mem, mv, w, ix, nH, PAD, simd, why, wTree: j.wTree != null ? j.wTree : 0.2 };
   }
   function one(M, m, sc) {
     const { mem, mv, w, ix, nH, PAD } = M, C1 = m['c1.weight'].shape[0], C = m['c2.weight'].shape[0], K1 = m['c1.weight'].shape[2], K2 = m['c2.weight'].shape[2], D = m['l1.weight'].shape[0], D2 = m['l2.weight'].shape[0];
@@ -2622,6 +3218,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     hints: true,
     debug: false,
     octNote: 37, octOff: 1, kMode: 'both', testBar: true, histMode: 'curve', waveMode: 'trace', curveMethod: 'blend',
+    bFit: 'robust', bKey: 'rigaud', temper: 'equal', raise: 'off', raiseCap: 'usual', order: 'free', orderAt: 0, // 7.0: tuning methods, all switchable
     flags: {},          // experiments switched on in Settings: { flag id: true }
     demo: { note: 49, strings: 3, off: 8, spread: 3 },
   };
@@ -2654,6 +3251,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
   const E = window.ETD;
   const I = E && E.inharm;
+  const X = E && E.methods;     // 7.0: published tuning methods (methods.js)
   const $ = id => document.getElementById(id);
   const SVGNS = 'http://www.w3.org/2000/svg';
   const reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -2821,7 +3419,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     },
     summary() { // what goes with an export
       const m = this.meta || {}, r = k => ({ median: +this.q(k, 0.5).toFixed(1), p90: +this.q(k, 0.9).toFixed(1), max: +this.q(k, 1).toFixed(1) });
-      return { state: this.state, err: this.err || undefined, model: m.name || null, fast: !!m.simd, loadMs: m.loadMs ? Math.round(m.loadMs) : null, bars: m.bars || null, strikes: this.hist.length, usualInstead: this.fell, tap: RT.tap || null, lostSamples: Math.max(0, tapLost() - (RT.lost0 || 0)), biggestStallMs: Math.round(RT.stall || 0),
+      return { state: this.state, err: this.err || undefined, model: m.name || null, fast: !!m.simd, slowWhy: m.why || undefined, loadMs: m.loadMs ? Math.round(m.loadMs) : null, bars: m.bars || null, strikes: this.hist.length, usualInstead: this.fell, tap: RT.tap || null, lostSamples: Math.max(0, tapLost() - (RT.lost0 || 0)), biggestStallMs: Math.round(RT.stall || 0),
         ms: this.hist.length ? { total: r('total'), trees: r('trees'), image: r('image'), nets: r('nets'), wait: r('wait'), page: r('page') } : null, test: this.last || null, last: this.hist.slice(-120) };
     },
     report() {
@@ -2858,7 +3456,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       catch (e) { const i = $('exi-netDetector'); if (i) i.textContent = t; }
     },
   };
-  const NET_GLUE = "let M=null;const E=self.ETD;self.onmessage=e=>{const m=e.data;if(m.model){try{const j=JSON.parse(m.model);M=E.net.load(j);self.postMessage({ready:{name:j.name||'',bars:j.bars||null,simd:M.simd}});}catch(x){self.postMessage({err:String(x&&x.message||x)});}return;}let r={z:null,ms:{}};try{E.P.curveCents=m.curve;r=E.net.strike(M,m.x,m.sr,m.info,m);}catch(x){r={z:null,ms:{},err:String(x&&x.message||x)};}self.postMessage(Object.assign({id:m.id},r));};";
+  const NET_GLUE = "let M=null;const E=self.ETD;self.onmessage=e=>{const m=e.data;if(m.model){try{const j=JSON.parse(m.model);M=E.net.load(j);self.postMessage({ready:{name:j.name||'',bars:j.bars||null,simd:M.simd,why:M.why}});}catch(x){self.postMessage({err:String(x&&x.message||x)});}return;}let r={z:null,ms:{}};try{E.P.curveCents=m.curve;r=E.net.strike(M,m.x,m.sr,m.info,m);}catch(x){r={z:null,ms:{},err:String(x&&x.message||x)};}self.postMessage(Object.assign({id:m.id},r));};";
   // bars for a reading: the new detector's chances are on their own scale, so its bars are its own
   const newBar = r => (r && r.net ? E.P.netThr : E.P.modelThr), pendBar = r => (r && r.net ? E.P.netPend : PEND_MIN);
 
@@ -2879,13 +3477,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         if (typeof o.debug === 'boolean') S.debug = o.debug;
         if (o.histMode === 'key' || o.histMode === 'curve' || o.histMode === 'time') S.histMode = o.histMode;
         if (o.waveMode === 'trace' || o.waveMode === 'beat') S.waveMode = o.waveMode;
-        if (o.curveMethod === 'blend' || o.curveMethod === 'iw') S.curveMethod = o.curveMethod;
+        const pick = (k, L) => { if (X && L.some(q => q.id === o[k])) S[k] = o[k]; };
+        if (X) { pick('curveMethod', X.CURVES); pick('bFit', X.STRING); pick('bKey', X.KEYB); pick('temper', X.TEMPER); pick('raise', X.RAISE); pick('order', X.ORDERS); }
+        if (o.raiseCap === 'usual' || o.raiseCap === 'gentle') S.raiseCap = o.raiseCap;
+        if (o.orderAt >= 0 && o.orderAt < 88) S.orderAt = o.orderAt | 0;
         if (o.flags && typeof o.flags === 'object') for (const F of FLAGS) if (o.flags[F.id] === true) S.flags[F.id] = true;
       }
     } catch (e) { /* storage blocked */ }
   }
   function saveSettings() {
-    try { localStorage.setItem(SKEY, JSON.stringify({ a4: S.a4, stretch: S.stretch, theme: S.theme, pianoId: S.pianoId, hints: S.hints, debug: S.debug, testBar: S.testBar, histMode: S.histMode, waveMode: S.waveMode, curveMethod: S.curveMethod, flags: S.flags, targetsV2: 1 })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(SKEY, JSON.stringify({ a4: S.a4, stretch: S.stretch, theme: S.theme, pianoId: S.pianoId, hints: S.hints, debug: S.debug, testBar: S.testBar, histMode: S.histMode, waveMode: S.waveMode, curveMethod: S.curveMethod, bFit: S.bFit, bKey: S.bKey, temper: S.temper, raise: S.raise, raiseCap: S.raiseCap, order: S.order, orderAt: S.orderAt, flags: S.flags, targetsV2: 1 })); } catch (e) { /* ignore */ }
   }
 
   /* ---------------- Storage (IndexedDB, falls back to memory) ---------------- */
@@ -3057,9 +3658,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     }
     return out;
   }
+  // 7.0: a saved reading against the targets in force now. What is stored is the pitch itself (r.freq, the string's nominal
+  // fundamental); r.cents was worked out against the targets of that moment, so after a switch of method it is worked out again.
+  function off(s) {
+    const r = s.r, n = s.note || r.note; if (!(r.freq > 0) || !(n >= 1)) return r.cents;
+    const T = E.target(n, S.a4, S.stretch), B = (E.P.Bkey && E.P.Bkey[n]) || 0, k = E.measurePartial(n);
+    return 1200 * Math.log2(r.freq / T) + (S.stretch === 'measured' ? 0 : 600 * Math.log2(1 + B * k * k));
+  }
   function stateOf(s) {
     if (!s) return '';
-    const c = Math.abs(s.r.cents), d = s.r.depth || 0;
+    const c = Math.abs(off(s)), d = s.r.depth || 0;
     if (c <= 1.5 && d < 2) return 'good';
     if (c <= 5) return 'near';
     return 'off';
@@ -3070,37 +3678,51 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   // One B per key from every strike of this piano (all visits: the strings don't change much), then the whole-piano fit.
   function updateCurve() {
     if (!I) return;
-    const by = new Map();
-    for (const s of RT.strikes) {
-      const r = s.r;
-      if (!(r && r.B > 0 && r.nParts >= 3)) continue;
-      if (!by.has(s.note)) by.set(s.note, []);
-      by.get(s.note).push(r);
-    }
-    const meas = [];
-    for (const [n, list] of by) {
-      const ls = list.map(r => Math.log(r.B)).sort((a, b) => a - b), sg = list.map(r => r.lnSig || 1).sort((a, b) => a - b);
-      meas.push({ n, B: Math.exp(ls[ls.length >> 1]), lnSig: Math.max(0.08, sg[sg.length >> 1] / Math.sqrt(list.length)), count: list.length });
-    }
-    let M;
-    const pl = piano() && piano().plainLow;
-    try { M = I.fitPiano(meas, pl ? { mb: pl } : null); } catch (e) { console.error('fit', e); M = Object.assign({}, I.PRIOR, { nMeas: 0 }); }
+    const p = piano(), pl = p && p.plainLow, how = S.bFit + '|' + S.bKey, isStd = how === 'robust|rigaud';
+    const fit = list => { const meas = X.measure(list, S.bFit); let M;
+      try { M = (X.KEYB.find(q => q.id === S.bKey) || X.KEYB[0]).fit(meas, pl ? { mb: pl } : null); } catch (e) { console.error('fit', e); M = Object.assign({}, I.PRIOR, { nMeas: 0 }); }
+      return { M, meas }; };
     // the live fit always updates (the Sweep charts and the stability measure use it); a locked curve sets the targets
-    RT.fitModel = M; RT.meas = meas;
-    // 6.14: two ways to build the curve from the same B model; the setting picks one, the other is drawn for comparison
-    const mk = (Mx, iw) => (iw && I.curveIW ? I.curveIW(S.a4, Mx) : I.curve(S.a4, Mx)), useIW = S.curveMethod === 'iw';
-    RT.fitCurve = mk(M, useIW);
-    const p = piano(), lk = p && p.curveLock && p.curveLock.M;
-    // Targets never move with ordinary strikes: a locked curve if there is one, otherwise a snapshot of the fit
-    // taken once per visit (or after Unlock). Only Lock, Unlock or a new visit changes it.
+    const live = fit(RT.strikes); let M = live.M;
+    RT.fitModel = M; RT.meas = live.meas;
+    // 7.0: every curve method works from the same stored strikes; the setting picks one, another is drawn for comparison
+    const alt = S.curveMethod === 'blend' ? 'iw' : 'blend';
+    const mk = (Mx, id, list, quick) => { const heavy = id === 'entropy', c = heavy && quick ? 'blend' : id;
+      return X.temper(X.curve(c, S.a4, Mx, curveCtx(c, list, Mx)), S.temper); };
+    RT.fitCurve = mk(M, S.curveMethod, RT.strikes, true); // the entropy search takes about a second: while sweeping, its place is held by the blend
+    const lk = p && p.curveLock && p.curveLock.M;
+    // Targets never move with ordinary strikes: a locked curve if there is one, otherwise a snapshot of the strikes
+    // taken once per visit (or after Unlock). Only Lock, Unlock, a new visit or another method changes it.
     const key = ((p && p.id) || '') + ':' + curVisitId() + ':' + S.a4;
-    if (lk) M = Object.assign({}, lk, { locked: true });
-    else { if (!RT.tgtSnap || RT.tgtSnap.key !== key) RT.tgtSnap = { key, M: Object.assign({}, M, { snapshot: true }) }; M = RT.tgtSnap.M; }
+    let list;
+    if (lk) {
+      const at = Date.parse(p.curveLock.at) || Infinity; list = RT.strikes.filter(s => s.t <= at);
+      // locked with this same reading of the strings: exactly the locked model; with another, the same strikes read that way
+      M = Object.assign({}, how === (p.curveLock.how || 'robust|rigaud') ? lk : fit(list).M, { locked: true });
+    } else {
+      if (!RT.tgtSnap || RT.tgtSnap.key !== key) RT.tgtSnap = { key, list: RT.strikes.slice(), M: {} };
+      const sn = RT.tgtSnap, hp = how + '|' + (pl || 0) * !isStd; list = sn.list;
+      if (!sn.M[hp]) sn.M[hp] = Object.assign({}, fit(list).M, { snapshot: true });
+      M = sn.M[hp];
+    }
     RT.model = M;
-    RT.curve = mk(M, useIW);
-    try { RT.altCurve = mk(M, !useIW); } catch (e) { RT.altCurve = null; }
+    const ck = [key, how, S.curveMethod, S.temper, lk ? p.curveLock.at : 'snap', pl || 0, list.length].join('|'); // the slow method runs once per change, not once per strike
+    if (S.curveMethod === 'entropy' && RT.curveKey === ck && RT.curveM === M && RT.curve) { /* same as before */ }
+    else if (S.curveMethod === 'entropy' && lk && RT.curveKey === ck && RT.curve) { /* same lock */ }
+    else RT.curve = mk(M, S.curveMethod, list);
+    RT.curveKey = ck; RT.curveM = M;
+    try { RT.altCurve = mk(M, alt, list); } catch (e) { RT.altCurve = null; }
     E.P.curveCents = RT.curve.cents;
     E.P.Bkey = RT.curve.B;
+    planRaise();
+  }
+  // what some curves need besides inharmonicity: the partials' levels, or the partials of the A's as they were heard
+  function curveCtx(id, list, M) {
+    if (id === 'dissonance' || id === 'entropy') return { level: X.levels(list) };
+    if (id !== 'reyburn') return {};
+    const heard = new Map();
+    for (const s of list) { if (![1, 13, 25, 37, 49, 61, 73].includes(s.note) || !s.parts || !(s.r.B > 0)) continue; const p1 = s.parts.find(q => q[0] === 1); if (!p1) continue; for (const q of s.parts) { const k = s.note + '/' + q[0]; if (!heard.has(k)) heard.set(k, []); heard.get(k).push(1200 * Math.log2(q[1] / (q[0] * p1[1]))); } }
+    return { lad: (n, k) => { const v = heard.get(n + '/' + k), B = I.modelB(n, M), c = 600 * Math.log2((1 + B * k * k) / (1 + B)); if (!v) return c; const m = median(v); return Math.abs(m - c) < 3 + 0.15 * c ? m : c; } }; // a partial far off the string's own law is a false one
   }
 
   /* ---------------- Saving strikes ---------------- */
@@ -3457,7 +4079,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       S.sel = r.note;
       const word = confirmed ? 'Confirmed' : same ? 'Updated' : 'Logged';
       setState(word + ' ' + r.name, 'logged');
-      setStatus(word + ' ' + r.name + ': ' + fmtC(r.cents) + ' cents' + '. ' + RT.uni.text + '.');
+      setStatus(word + ' ' + r.name + ': ' + fmtC(r.cents - aimAt(r.note)) + ' cents' + (aimAt(r.note) ? ' from the pitch raise aim' : '') + '. ' + RT.uni.text + '.');
       logDecision(Object.assign(base, { out: confirmed ? 'confirmed' : same ? 'updated' : 'logged', inh }));
       saveStrike(x, sr, r, id, inh, 0, info).then(() => { updateCurve(); renderKeyboard(); renderCard(); if (S.tab === 'client') renderClient(); if (S.debug) drawStatic(); }).catch(e => storageWarn(e));
       makeHint(r.note);
@@ -3933,7 +4555,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       const read = F.fastAt > RT.measAt, prog = !read && mEl < 1.2 ? Math.min(1, mEl / 0.36) : 1;
       const live = now - F.liveAt < 500;
       const why = (live ? 'live · follows the pin' : 'strike it, or turn the pin while it rings') +
-        (F.strikeSig ? ' · last strike ' + fmtC(F.strikeC) + ' ' + fmtS(F.strikeSig) + ' c' + (F.lat ? ', read in ' + F.lat.toFixed(2) + ' s' : '') : '') + ' · tap ✕ to stop';
+        (F.strikeSig ? ' · last strike ' + fmtC(F.strikeC - aimAt(F.note)) + ' ' + fmtS(F.strikeSig) + ' c' + (F.lat ? ', read in ' + F.lat.toFixed(2) + ' s' : '') : '') + ' · tap ✕ to stop';
       return { kind: 'follow', word: 'Following ' + nn(F.note), why, prog };
     }
     // Measuring: only a strong onset (room noise never shows it), held at least 0.4 s and until the strike is decided
@@ -3978,9 +4600,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const d = RT.disp || {}, note = d.note || 0, sp = note ? splitName(note) : null;
     setT('noteMain', sp ? sp.l : '–'); setT('noteAcc', sp ? sp.acc : ''); setT('noteOct', sp ? sp.oct : '');
     cls('noteBig', 'note' + (d.prov ? ' prov' : !note || !d.final ? ' dim' : ''));
-    const hasC = d.cents != null && isFinite(d.cents);
-    setT('centsTxt', hasC ? fmtC(d.cents) : '—');
-    cls('centsTxt', 'big ' + (d.prov ? 'c-prov' : d.live && !d.final ? 'c-mute' : tuneClass(hasC ? d.cents : null)));
+    const hasC = d.cents != null && isFinite(d.cents), aim = aimAt(note), sc = hasC ? d.cents - aim : null;
+    setT('centsTxt', hasC ? fmtC(sc) : '—');
+    cls('centsTxt', 'big ' + (d.prov ? 'c-prov' : d.live && !d.final ? 'c-mute' : tuneClass(sc)));
     const r = d.r;
     const sig = $('centsSig');
     if (sig) sig.textContent = d.follow ? (d.fsig ? fmtS(d.fsig) + ' ' : '') + (d.follow === 'live' ? 'live ' : '') + 'cents' + (S.lock ? ' · locked' : '')
@@ -3993,7 +4615,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     setT('fP', r && r.pStrike != null ? r.pStrike.toFixed(3) : '–');
     setT('fK', r && r.k ? 'k' + r.k + ' ' + (r.freq * r.k).toFixed(1) : note ? 'k' + E.measurePartial(note) : '–');
     const ct = note && RT.curve && S.stretch === 'measured' ? RT.curve.p1[note] : note ? E.stretchCents(note, S.stretch) : null;
-    setT('fT', ct != null ? fmtC(ct) + 'c ET' : '–');
+    setT('fT', ct != null ? fmtC(ct + aim) + 'c ET' : '–');
     setT('fRing', r && r.beatDur ? r.beatDur.toFixed(1) + ' s' + (d.stage === 'early' ? ' 1st' : '') : '–');
     // beat wave on the partial the unison is judged on
     if (note) { RT.waveNote = note + 'k' + ((r && r.kB) || E.measurePartial(note)); setWaveFreq(partialFreq(note, (r && r.kB) || E.measurePartial(note))); }
@@ -4012,12 +4634,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const p = piano(), b = $('curveBanner');
     if (!b) return;
     // 6.12: targets that are not this piano's measured curve are always shown, in amber, with a one-tap fix
-    const off = S.stretch !== 'measured';
-    const show = off || !(p && p.curveLock);
-    b.hidden = !show;
-    b.classList.toggle('warn', off);
+    const tbl = S.stretch !== 'measured';
+    const show = tbl || !(p && p.curveLock);
+    const guide = renderGuide();
+    b.hidden = !show || (guide && !tbl);
+    if (guide && tbl) $('guideBar').hidden = true;
+    b.classList.toggle('warn', tbl);
     const go = $('bannerGo');
-    if (off) {
+    if (tbl) {
       const lbl = { none: 'equal temperament, no stretch', light: 'the light stretch table', medium: 'the medium stretch table' }[S.stretch] || S.stretch;
       setT('curveBannerTxt', 'Targets: ' + lbl + ', not this piano\'s measured curve.');
       if (go) { go.textContent = 'Use curve'; go.dataset.act = 'curve'; }
@@ -4091,7 +4715,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       const kind = st === s.before ? 'before' : st === s.after ? 'after' : st.r.pass ? st.r.pass : 'during';
       const r = st.r;
       ul.append(el('div', { class: 'row' }, el('span', { class: 't' }, fmtTime(st.t)),
-        el('span', null, el('b', { class: tuneClass(r.cents) }, fmtC(r.cents)), ' ' + (r.centsSigma ? fmtS(r.centsSigma) : '') + 'c · ' + (r.clean ? 'clean' : r.rate ? r.rate.toFixed(1) + '/s' : (r.depth || 0).toFixed(1) + ' dB') + (r.nParts ? ' · ' + r.nParts + 'p' : '')),
+        el('span', null, el('b', { class: tuneClass(off(st)) }, fmtC(off(st))), ' ' + (r.centsSigma ? fmtS(r.centsSigma) : '') + 'c · ' + (r.clean ? 'clean' : r.rate ? r.rate.toFixed(1) + '/s' : (r.depth || 0).toFixed(1) + ' dB') + (r.nParts ? ' · ' + r.nParts + 'p' : '')),
         el('span', { class: 'tag' }, kind), playBtn('Play ' + kind + ' strike of ' + nn(n), () => playOne(st.id))));
     }
   }
@@ -4126,7 +4750,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const d = $(id); if (!d) return;
     if (id === 'pianoSheet') renderPianoSheet();
     if (id === 'settingsSheet') renderSettings();
+    if (id === 'methodsSheet') renderMethods();
+    if (id === 'lastSheet') renderLast();
+    if (id === 'stepsSheet') renderSteps();
     try { if (!d.open) d.showModal(); } catch (e) { d.setAttribute('open', ''); }
+    if (id === 'methodsSheet') requestAnimationFrame(() => safe(drawMethods, 'methods')); if (id === 'lastSheet') requestAnimationFrame(() => safe(drawLast, 'last'));
   }
   function closeSheet(id) { const d = $(id); if (d && d.open) { try { d.close(); } catch (e) { d.removeAttribute('open'); } } }
   function fillPlainLow(sel) {
@@ -4153,7 +4781,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if ($('testBarOpt')) $('testBarOpt').value = S.testBar === false ? '0' : '1';
     setT('storageInfo', RT.storage === 'idb' ? 'Pianos, strikes and clips are saved in this browser on this device.' : "This browser won't let the page save data, so everything is kept only until the page closes.");
     setT('curveInfo', curveSummary());
-    if ($('curveMethod')) $('curveMethod').value = S.curveMethod;
+    fillMethods(); if ($('curveMethod')) $('curveMethod').value = S.curveMethod;
+    setT('methodsNow', methodsLine());
     renderCurveCmp();
     const pls = $('plainLow');
     if (pls) { fillPlainLow(pls); pls.value = String((p && p.plainLow) || 0); }
@@ -4162,18 +4791,18 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   // 6.14: both curve methods side by side at the keys PianoMeter-style curve screens are usually read at (first partial, cents from ET)
   const CMP_KEYS = [1, 13, 25, 37, 49, 61, 73, 85, 88];
+  const CNAME = id => ({ blend: 'blend', iw: 'interval-wtd', p12: 'pure 12ths', verituner: 'register mix', reyburn: 'six A\u2019s', two: 'two intervals', dissonance: 'least rough', entropy: 'entropy' }[id] || id);
   function renderCurveCmp() {
     const el = $('curveCmp'); if (!el) return;
-    const a = RT.curve, b = RT.altCurve;
-    if (!a || !b) { el.textContent = ''; return; }
-    const iw = S.curveMethod === 'iw', bl = iw ? b : a, w = iw ? a : b;
+    const a = RT.curve, b = RT.altCurve; if (!a || !b) { el.textContent = ''; return; }
+    const w = S.curveMethod === 'blend' ? b : a, bl = S.curveMethod === 'blend' ? a : b, on = CNAME(S.curveMethod === 'blend' ? 'iw' : S.curveMethod);
     const row = (lab, cv) => '<tr><th>' + lab + '</th>' + CMP_KEYS.map(n => '<td>' + fmtC(cv.p1[n]) + '</td>').join('') + '</tr>';
     // the median pitch mismatch of each octave type and of twelfths, over the keys where both partials sit below 5 kHz
-    const I2 = E.inharm, mm = (cv, a1, b1, s, lo, hi) => { const v = []; for (let n = lo; n <= hi && n + s <= 88; n++) if (b1 * S.a4 * Math.pow(2, (n + s - 49) / 12) <= 5000) v.push(Math.abs(I2.intervalMismatch(cv, n, n + s, a1, b1))); v.sort((p, q) => p - q); return v.length ? v[v.length >> 1].toFixed(1) : '–'; };
+    const mm = (cv, a1, b1, s, lo, hi) => { const v = []; for (let n = lo; n <= hi && n + s <= 88; n++) if (b1 * S.a4 * Math.pow(2, (n + s - 49) / 12) <= 5000) v.push(Math.abs(I.intervalMismatch(cv, n, n + s, a1, b1))); v.sort((p, q) => p - q); return v.length ? v[v.length >> 1].toFixed(1) : '–'; };
     const reg = [['bass A0–B2', 1, 26], ['middle C3–B5', 28, 62], ['treble C6–C8', 64, 88]];
     const mrow = (lab, a1, b1, s) => '<tr><th>' + lab + '</th>' + reg.map(([, lo, hi]) => '<td>' + mm(bl, a1, b1, s, lo, hi) + '</td><td>' + mm(w, a1, b1, s, lo, hi) + '</td>').join('') + '</tr>';
-    el.innerHTML = '<table class="cmp"><tr><th></th>' + CMP_KEYS.map(n => '<th>' + nn(n) + '</th>').join('') + '</tr>' + row('Blend', bl) + row('Interval-wtd', w) + '</table>'
-      + '<table class="cmp"><tr><th>|mismatch| c</th>' + reg.map(([l]) => '<th colspan="2">' + l + '</th>').join('') + '</tr><tr><th></th>' + reg.map(() => '<th>blend</th><th>i-w</th>').join('') + '</tr>'
+    el.innerHTML = '<table class="cmp"><tr><th></th>' + CMP_KEYS.map(n => '<th>' + nn(n) + '</th>').join('') + '</tr>' + row('blend', bl) + row(on, w) + '</table>'
+      + '<table class="cmp"><tr><th>|mismatch| c</th>' + reg.map(([l]) => '<th colspan="2">' + l + '</th>').join('') + '</tr><tr><th></th>' + reg.map(() => '<th>blend</th><th>' + on + '</th>').join('') + '</tr>'
       + mrow('octave 2:1', 2, 1, 12) + mrow('octave 4:2', 4, 2, 12) + mrow('octave 6:3', 6, 3, 12) + mrow('12th 3:1', 3, 1, 19) + mrow('2 oct 4:1', 4, 1, 24) + '</table>';
   }
   function curveSummary() {
@@ -4689,7 +5318,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   }
   function lockCurve(on) {
     const p = piano(); if (!p) return;
-    if (on) { p.curveLock = { M: Object.assign({}, RT.fitModel), at: new Date().toISOString(), n: (RT.fitModel && RT.fitModel.nMeas) || 0, d: SW.stab && SW.stab.d }; }
+    if (on) { p.curveLock = { M: Object.assign({}, RT.fitModel), how: S.bFit + '|' + S.bKey, at: new Date().toISOString(), n: (RT.fitModel && RT.fitModel.nMeas) || 0, d: SW.stab && SW.stab.d }; }
     else { delete p.curveLock; RT.tgtSnap = null; }
     DB.putPiano(p); updateCurve(); renderSweep(); renderBanner();
   }
@@ -4721,7 +5350,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const lb = $('swLock'); lb.textContent = lockd ? 'Unlock' : 'Lock curve'; lb.classList.toggle('pri', !lockd);
     const M = RT.fitModel;
     setT('swBTxt', (M && M.nMeas ? M.nMeas + ' keys' : 'prior') + (M && M.mb ? ' · break ' + nn(M.mb) : ''));
-    setT('swCTxt', RT.fitCurve ? (S.curveMethod === 'iw' ? 'interval-wtd · ' : 'blend · ') + 'A0 ' + fmtC(RT.fitCurve.p1[1]) + ' · C8 ' + fmtC(RT.fitCurve.p1[88]) + ' c' + (RT.altCurve ? ' · dotted: ' + (S.curveMethod === 'iw' ? 'blend' : 'interval-wtd') : '') : '');
+    setT('swCTxt', RT.fitCurve ? CNAME(S.curveMethod === 'entropy' ? 'blend' : S.curveMethod) + ' · ' + 'A0 ' + fmtC(RT.fitCurve.p1[1]) + ' · C8 ' + fmtC(RT.fitCurve.p1[88]) + ' c' + (RT.altCurve ? ' · dotted: ' + CNAME(S.curveMethod === 'blend' ? 'iw' : 'blend') : '') : '');
     drawSweepCharts();
   }
 
@@ -4970,7 +5599,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   /* ================= Client ================= */
   function clientVisitId() { const p = piano(); if (!p) return ''; return p.visits.some(v => v.id === S.clientVisit) ? S.clientVisit : curVisitId(); }
   // y of a strike on the plot: cents from equal temperament = this piano's curve at that key + the strike's offset from target
-  function vsET(n, s) { const base = RT.curve && S.stretch === 'measured' ? RT.curve.p1[n] : E.stretchCents(n, S.stretch); return base + s.r.cents; }
+  function vsET(n, s) { const base = RT.curve && S.stretch === 'measured' ? RT.curve.p1[n] : E.stretchCents(n, S.stretch); return base + off(s); }
   function renderClient() {
     if (S.tab !== 'client') return;
     const p = piano(); if (!p) return;
@@ -4986,8 +5615,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const pairs = Array.from(sum.values()).filter(s => s.after && s.before !== s.after);
     const st = $('clientStats'); st.textContent = '';
     const med = a => (a.length ? median(a) : null);
-    const pB = med(pairs.map(s => Math.abs(s.before.r.cents))), pA = med(pairs.map(s => Math.abs(s.after.r.cents)));
-    const inB = pairs.filter(s => Math.abs(s.before.r.cents) <= 1.5).length, inA = pairs.filter(s => Math.abs(s.after.r.cents) <= 1.5).length;
+    const pB = med(pairs.map(s => Math.abs(off(s.before)))), pA = med(pairs.map(s => Math.abs(off(s.after))));
+    const inB = pairs.filter(s => Math.abs(off(s.before)) <= 1.5).length, inA = pairs.filter(s => Math.abs(off(s.after)) <= 1.5).length;
     const sA = med(pairs.map(s => s.after.r.centsSigma).filter(x => x > 0));
     const stat = (l, a, b, u) => el('div', { class: 'pn kstat' }, el('div', { class: 'lbl' }, l), el('div', { class: 'v' }, a), el('div', { class: 's' }, b != null ? el('s', null, 'before ' + b) : null, u ? (b != null ? ' · ' : '') + u : null));
     st.append(stat('Within ±1.5 c', pairs.length ? inA + '/' + pairs.length : '–', pairs.length ? inB + '/' + pairs.length : null),
@@ -5005,10 +5634,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const C0 = RT.curve;
     const base = n => (C0 && S.stretch === 'measured' ? C0.p1[n] : E.stretchCents(n, S.stretch));
     // y range: the curve plus the largest offset shown (at most 50 c; a dot further off is pinned to the edge as a triangle)
-    let cl = 0, ch = 0, off = 6;
+    let cl = 0, ch = 0, rg = 6;
     for (let n = 1; n <= 88; n++) { cl = Math.min(cl, base(n)); ch = Math.max(ch, base(n)); }
-    for (const [, s] of sum) for (const x of [s.before, s.after]) if (x) off = Math.max(off, Math.min(50, Math.abs(x.r.cents) + 2));
-    const lo = Math.floor((cl - off) / 5) * 5, hi = Math.ceil((ch + off) / 5) * 5;
+    for (const [, s] of sum) for (const x of [s.before, s.after]) if (x) rg = Math.max(rg, Math.min(50, Math.abs(off(x)) + 2));
+    const lo = Math.floor((cl - rg) / 5) * 5, hi = Math.ceil((ch + rg) / 5) * 5;
     const span = hi - lo, stp = span > 80 ? 20 : span > 40 ? 10 : 5, yt = [];
     for (let v = Math.ceil(lo / stp) * stp; v <= hi; v += stp) yt.push(v);
     const P = plot('clientPlot', { x0: 0.5, x1: 88.5, y0: lo, y1: hi, yt, yf: v => (v > 0 ? '+' : '') + v + 'c', xt: KEY_TICKS, xf: keyLbl, padL: 34 });
@@ -5026,7 +5655,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       const B = s.before, A = s.after && s.after !== s.before ? s.after : null, x = P.X(n);
       if (B && A && mode === 'both') { g.strokeStyle = P.C.text2; g.lineWidth = d; g.beginPath(); g.moveTo(x, P.Y(Math.max(lo, Math.min(hi, vsET(n, B))))); g.lineTo(x, P.Y(Math.max(lo, Math.min(hi, vsET(n, A))))); g.stroke(); }
       const dot = (q, filled) => {
-        const yv = vsET(n, q), yc = Math.max(lo, Math.min(hi, yv)), y = P.Y(yc), col = Math.abs(q.r.cents) <= 1.5 ? P.C.good : Math.abs(q.r.cents) <= 5 ? P.C.near : P.C.off;
+        const yv = vsET(n, q), yc = Math.max(lo, Math.min(hi, yv)), y = P.Y(yc), col = Math.abs(off(q)) <= 1.5 ? P.C.good : Math.abs(off(q)) <= 5 ? P.C.near : P.C.off;
         if (q.r.centsSigma) { const e = Math.abs(P.Y(0) - P.Y(q.r.centsSigma)); g.strokeStyle = col; g.lineWidth = d; g.beginPath(); g.moveTo(x - 2 * d, y - e); g.lineTo(x + 2 * d, y - e); g.moveTo(x, y - e); g.lineTo(x, y + e); g.moveTo(x - 2 * d, y + e); g.lineTo(x + 2 * d, y + e); g.stroke(); }
         if (yc !== yv) { g.fillStyle = col; g.beginPath(); const sg = yv > yc ? 1 : -1; g.moveTo(x, y - sg * 1 * d); g.lineTo(x - 4 * d, y + sg * 6 * d); g.lineTo(x + 4 * d, y + sg * 6 * d); g.fill(); RT.clientHits.push({ x: x / d, y: y / d, id: q.id, n, kind: filled ? 'after' : 'before' }); return; }
         g.beginPath(); g.arc(x, y, 3 * d, 0, 7);
@@ -5055,9 +5684,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function renderClientPlaying() {
     const pa = $('playAll'); if (pa) pa.textContent = RT.playingAll ? 'Stop' : 'Play all';
     const sum = RT.clientSum || new Map(), now = RT.nowPlaying;
-    paintKb(RT.kbPlay, n => { const s = sum.get(n); if (!s) return n === now ? 'cur' : ''; const A = s.after && s.after !== s.before ? s.after : null, q = S.kMode === 'before' ? s.before : A || s.before; const c = Math.abs(q.r.cents); return ((S.kMode !== 'before' && !A ? 'sample' : c <= 1.5 ? 'good' : c <= 5 ? 'near' : 'off') + (n === now ? ' cur' : '')).trim(); });
+    paintKb(RT.kbPlay, n => { const s = sum.get(n); if (!s) return n === now ? 'cur' : ''; const A = s.after && s.after !== s.before ? s.after : null, q = S.kMode === 'before' ? s.before : A || s.before; const c = Math.abs(off(q)); return ((S.kMode !== 'before' && !A ? 'sample' : c <= 1.5 ? 'good' : c <= 5 ? 'near' : 'off') + (n === now ? ' cur' : '')).trim(); });
     const n = now || RT.kNowNote, s = n && sum.get(n);
-    if (s) { const A = s.after && s.after !== s.before ? s.after : null; setT('kNow', nn(n) + ' · before ' + fmtC(s.before.r.cents) + ' c' + (A ? ' → after ' + fmtC(A.r.cents) + ' c' : '')); }
+    if (s) { const A = s.after && s.after !== s.before ? s.after : null; setT('kNow', nn(n) + ' · before ' + fmtC(off(s.before)) + ' c' + (A ? ' → after ' + fmtC(off(A)) + ' c' : '')); }
     if (!now && RT.nowPlayingId) { RT.nowPlayingId = null; if (S.tab === 'client') drawClientPlot(); }
   }
   function playAll() {
@@ -5087,10 +5716,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const live = F && d0.note === F.note && isFinite(d0.cents) ? { n: F.note, c: d0.cents, sg: d0.fsig || 0 } : null;
     let cl = 0, ch = 0, need = 0;
     for (let n = 1; n <= 88; n++) { cl = Math.min(cl, base(n)); ch = Math.max(ch, base(n)); }
-    for (const [, s] of last) need = Math.max(need, Math.abs(s.r.cents));
+    for (const [, s] of last) need = Math.max(need, Math.abs(off(s)));
     if (live) need = Math.max(need, Math.abs(live.c));
-    const off = need > 22 ? 50 : need > 8 ? 25 : 10;
-    const lo = Math.floor((cl - off) / 5) * 5, hi = Math.ceil((ch + off) / 5) * 5;
+    const rg = need > 22 ? 50 : need > 8 ? 25 : 10;
+    const lo = Math.floor((cl - rg) / 5) * 5, hi = Math.ceil((ch + rg) / 5) * 5;
     const span = hi - lo, stp = span > 80 ? 20 : span > 40 ? 10 : 5, yt = [];
     for (let v = Math.ceil(lo / stp) * stp; v <= hi; v += stp) yt.push(v);
     const P = plot('tuneCurve', { x0: 0.5, x1: 88.5, y0: lo, y1: hi, yt, yf: v => (v > 0 ? '+' : '') + v, xt: KEY_TICKS, xf: keyLbl, padL: 26, padB: 13 });
@@ -5105,16 +5734,17 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     for (let n = 88; n >= 1; n--) g.lineTo(P.X(n), P.Y(base(n) - 1.5));
     g.fill(); g.globalAlpha = 1;
     line(P, Array.from({ length: 88 }, (_, i) => [i + 1, base(i + 1)]), P.C.muted, 1.25);
+    if (raiseOn()) line(P, Array.from({ length: 88 }, (_, i) => [i + 1, base(i + 1) + RT.raise.over[i + 1]]), P.C.prov, 1.25, [4, 3]); // where to aim in a pitch raise
     const colOf = c => (Math.abs(c) <= 1.5 ? P.C.good : Math.abs(c) <= 5 ? P.C.near : P.C.off);
     const mark = (n, c, sg, sq) => {
       const x = P.X(n), yv = base(n) + c, yc = Math.max(lo, Math.min(hi, yv)), y = P.Y(yc), col = colOf(c);
-      if (sg > 0) { const e = Math.abs(P.Y(0) - P.Y(Math.min(sg, off))); g.strokeStyle = col; g.lineWidth = d; g.beginPath(); g.moveTo(x, y - e); g.lineTo(x, y + e); g.moveTo(x - 2 * d, y - e); g.lineTo(x + 2 * d, y - e); g.moveTo(x - 2 * d, y + e); g.lineTo(x + 2 * d, y + e); g.stroke(); }
+      if (sg > 0) { const e = Math.abs(P.Y(0) - P.Y(Math.min(sg, rg))); g.strokeStyle = col; g.lineWidth = d; g.beginPath(); g.moveTo(x, y - e); g.lineTo(x, y + e); g.moveTo(x - 2 * d, y - e); g.lineTo(x + 2 * d, y - e); g.moveTo(x - 2 * d, y + e); g.lineTo(x + 2 * d, y + e); g.stroke(); }
       g.fillStyle = col;
       if (yc !== yv) { const s = yv > yc ? 1 : -1; g.beginPath(); g.moveTo(x, y - s * d); g.lineTo(x - 4 * d, y + s * 6 * d); g.lineTo(x + 4 * d, y + s * 6 * d); g.fill(); }
       else if (sq) { const r = 4.5 * d; g.fillRect(x - r, y - r, 2 * r, 2 * r); g.strokeStyle = P.C.text; g.lineWidth = 1.5 * d; g.strokeRect(x - r - 2 * d, y - r - 2 * d, 2 * r + 4 * d, 2 * r + 4 * d); }
       else { g.beginPath(); g.rect(x - 2.5 * d, y - 2.5 * d, 5 * d, 5 * d); g.fill(); }
     };
-    for (const [n, s] of last) if (!live || n !== live.n) mark(n, s.r.cents, s.r.centsSigma || 0, false);
+    for (const [n, s] of last) if (!live || n !== live.n) mark(n, off(s), s.r.centsSigma || 0, false);
     if (live) mark(live.n, live.c, live.sg, true);
   }
   function tuneCurvePick(ev) {
@@ -5130,8 +5760,159 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     saveSettings();
     renderCard();
   }
+  /* ================= Methods (7.0): switching between published tuning methods on the same strikes ================= */
+  const pianoKind = () => (piano() && piano().kind === 'upright' ? 'upright' : 'grand');
+  const breakKey = () => { const p = piano(); return (p && p.plainLow) || (RT.model && RT.model.mb) || 27; };
+  const byId = (L, id) => L.find(q => q.id === id) || L[0];
+  function methodsNow() { return { curve: S.curveMethod, string: S.bFit, keyboard: S.bKey, temperament: S.temper, raise: S.raise, cap: S.raiseCap, order: S.order }; }
+  function methodsLine() {
+    return [byId(X.CURVES, S.curveMethod).name, byId(X.TEMPER, S.temper).name.replace('Equal', 'Equal temperament'), S.raise === 'off' ? 'no pitch raise' : 'pitch raise: ' + byId(X.RAISE, S.raise).name, S.order === 'free' ? 'no set order' : byId(X.ORDERS, S.order).name].join(' · ');
+  }
+  function setMethod(k, v) {
+    const L = { curveMethod: X.CURVES, bFit: X.STRING, bKey: X.KEYB, temper: X.TEMPER, raise: X.RAISE, order: X.ORDERS }[k];
+    if (L ? !L.some(q => q.id === v) : k !== 'raiseCap' || !X.CAPS[v]) return;
+    if (S[k] === v) return;
+    S[k] = v; if (k === 'order') S.orderAt = 0;
+    if ((k === 'curveMethod' || k === 'temper') && S.stretch !== 'measured') { S.stretch = 'measured'; const e = $('stretch'); if (e) e.value = 'measured'; }
+    saveSettings();
+    if (k !== 'raise' && k !== 'raiseCap' && k !== 'order') { releaseFollow(); freshDisplay(); updateCurve(); SW.fits = []; SW.stab = null; } else planRaise();
+    renderAll();
+  }
+  /* --- pitch raise: how far past the target to pull, from how far off the before pass found each key --- */
+  function planRaise() {
+    RT.raise = null; if (S.raise === 'off' || !RT.curve) return;
+    const d = new Array(89).fill(null), done = []; let m = 0;
+    for (const [n, q] of noteSummary(curVisitId())) { if (!q.before) continue; d[n] = off(q.before); m++; if (q.list.some(s => s.t > q.before.t && !(s.r.pass === 'before') && Math.abs(off(s) - off(q.before)) > 2)) done[n] = true; }
+    if (!m) return;
+    const o = { mb: breakKey(), kind: pianoKind(), cap: S.raiseCap, done };
+    RT.raise = X.raise(S.raise, d, o); if (RT.raise) { RT.raise.n = m; RT.raise.was = d; }
+  }
+  const raiseOn = () => S.raise !== 'off' && !!RT.raise;
+  const aimAt = n => (raiseOn() && S.tab === 'tune' && n >= 1 && n <= 88 ? RT.raise.over[n] : 0);
+  /* --- tuning order: a bar on Tune with the step, what to listen for and Next --- */
+  function orderSteps() {
+    const q = byId(X.ORDERS, S.order); if (!q.steps) return null;
+    const k = q.id + breakKey(); if (!RT.steps || RT.steps.k !== k) RT.steps = { k, list: q.steps({ mb: breakKey() }) };
+    return RT.steps.list;
+  }
+  const rate = z => { const cv = RT.curve; return Math.abs(X.beats(cv, z.lo, z.hi, z.a, z.b)); };
+  const ivName = z => nn(z.lo) + '–' + nn(z.hi);
+  const fmtBeat = v => (v < 0.15 ? 'no beat' : v.toFixed(1) + '/s');
+  // the window only helps when this curve on this piano really has the three rates in that order
+  const windowOk = q => rate(q.less) < rate(q.mid) && rate(q.mid) < rate(q.more);
+  function stepText(st, brief) {
+    const how = (st.how || '').replace(/#/g, '♯'), L = brief ? [] : [how].filter(Boolean);
+    for (const q of st.chk) L.push(ivName(q.mid) + ' ' + fmtBeat(rate(q.mid)) + (!q.less ? '' : windowOk(q) ? ' (faster than ' + ivName(q.less) + ' ' + fmtBeat(rate(q.less)) + ', slower than ' + ivName(q.more) + ' ' + fmtBeat(rate(q.more)) + ')' : brief ? '' : ' (the window doesn\u2019t hold on this curve, so go by the rate)'));
+    return L.join(' · ') || how;
+  }
+  function renderGuide() { // true when the bar has something to say
+    const g = $('guideBar'); if (!g) return false;
+    const L = orderSteps(), R = S.raise !== 'off'; g.hidden = !L && !R; if (g.hidden) return false;
+    const st = L && L[Math.min(S.orderAt, L.length - 1)], n = st ? st.n : (RT.disp && RT.disp.note) || S.sel, out = [];
+    if (R && !RT.raise) out.push('Pitch raise is waiting for a before pass: run it on Sweep.');
+    else if (R) { const v = RT.raise.over[n], w = RT.raise.was[n]; out.push(nn(n) + ': zero is set to ' + fmtC(v) + ' c' + (w != null ? ', was ' + fmtC(w) : '') + (RT.raise.capped[n] ? ' (at the limit)' : '')); }
+    if (st) { const t = stepText(st, true); out.push((S.orderAt + 1) + ' of ' + L.length + (R && RT.raise ? '' : ' · ' + nn(st.n)) + (t ? ' · ' + t : '')); }
+    setT('guideTxt', out.join(' · ')); $('guidePrev').hidden = $('guideNext').hidden = !L; return true;
+  }
+  function orderGo(i) {
+    const L = orderSteps(); if (!L) return; S.orderAt = Math.max(0, Math.min(L.length - 1, i)); saveSettings();
+    const n = L[S.orderAt].n; S.sel = n; S.demo.note = n; releaseFollow(); RT.disp = { note: n, cents: null, final: false, live: false, conf: null, r: null, prov: false }; RT.needle = null;
+    if (S.lock) S.lock = n; planRaise(); syncDemoNote(); renderAll();
+  }
+  function renderSteps() {
+    const L = orderSteps() || [], box = $('stepsList'); setT('stepsT', byId(X.ORDERS, S.order).name);
+    box.replaceChildren(...(L.length ? L.map((q, i) => el('button', { class: i === S.orderAt ? 'cur' : '', onclick: () => { closeSheet('stepsSheet'); orderGo(i); } }, (i + 1) + '. ' + nn(q.n), el('small', null, stepText(q) || ' '))) : [el('p', { class: 'note-s' }, 'Pick a tuning order in Methods to see its steps.')]));
+    const c = box.querySelector('.cur'); if (c) requestAnimationFrame(() => c.scrollIntoView({ block: 'center' }));
+  }
+  /* --- the Methods sheet --- */
+  function fillMethods() {
+    const fill = (id, L, txt) => { const e = $(id); if (e && !e.options.length) for (const q of L) e.append(new Option(txt(q), q.id)); };
+    const nb = q => q.name + (q.by ? ' (' + q.by + ')' : '');
+    fill('curveMethod', X.CURVES, nb); fill('mTemper', X.TEMPER, nb); fill('mRaise', X.RAISE, nb); fill('mOrder', X.ORDERS, nb); fill('mKey', X.KEYB, nb); fill('mFit', X.STRING, nb);
+  }
+  function bindMethods() {
+    fillMethods();
+    for (const b of ['swMethods', 'setMethods']) on(b, 'click', () => { closeSheet('settingsSheet'); openSheet('methodsSheet'); });
+    on('methodsX', 'click', () => closeSheet('methodsSheet')); on('swLast', 'click', () => openSheet('lastSheet')); on('lastX', 'click', () => closeSheet('lastSheet')); on('stepsX', 'click', () => closeSheet('stepsSheet'));
+    for (const [id, k] of [['mTemper', 'temper'], ['mRaise', 'raise'], ['mOrder', 'order'], ['mKey', 'bKey'], ['mFit', 'bFit'], ['mCap', 'raiseCap']]) on(id, 'change', e => { setMethod(k, e.target.value); renderMethods(); drawMethods(); });
+    on('mKind', 'change', e => { const p = piano(); if (!p) return; p.kind = e.target.value === 'upright' ? 'upright' : 'grand'; DB.putPiano(p); planRaise(); renderMethods(); renderAll(); });
+    on('mReset', 'click', () => { Object.assign(S, { curveMethod: 'blend', bFit: 'robust', bKey: 'rigaud', temper: 'equal', raise: 'off', raiseCap: 'usual', order: 'free', orderAt: 0 }); saveSettings(); releaseFollow(); freshDisplay(); updateCurve(); SW.fits = []; SW.stab = null; renderAll(); renderMethods(); drawMethods(); });
+    on('guideNext', 'click', () => orderGo(S.orderAt + 1)); on('guidePrev', 'click', () => orderGo(S.orderAt - 1));
+    on('guideTxt', 'click', () => openSheet(S.order === 'free' ? 'methodsSheet' : 'stepsSheet'));
+  }
+  // every curve on the measurements the targets come from (the entropy search only when it is the chosen one: it takes a second)
+  function allCurves() {
+    const list = piano() && piano().curveLock ? RT.strikes.filter(s => s.t <= (Date.parse(piano().curveLock.at) || Infinity)) : (RT.tgtSnap && RT.tgtSnap.list) || RT.strikes;
+    return X.CURVES.map(q => { if (q.id === S.curveMethod) return { q, cv: RT.curve }; if (q.id === 'entropy') return { q, cv: null }; try { return { q, cv: X.temper(X.curve(q.id, S.a4, RT.model, curveCtx(q.id, list, RT.model)), S.temper) }; } catch (e) { console.error(q.id, e); return { q, cv: null }; } });
+  }
+  function renderMethods() {
+    fillMethods();
+    for (const [id, v] of [['mTemper', S.temper], ['mRaise', S.raise], ['mOrder', S.order], ['mKey', S.bKey], ['mFit', S.bFit], ['mCap', S.raiseCap], ['mKind', pianoKind()]]) { const e = $(id); if (e) e.value = v; }
+    RT.mCurves = allCurves();
+    $('mCurve').replaceChildren(...RT.mCurves.map(({ q, cv }) => el('button', { role: 'radio', 'aria-checked': q.id === S.curveMethod ? 'true' : 'false', onclick: () => { setMethod('curveMethod', q.id); renderMethods(); drawMethods(); const c = $('mCurve').querySelector('[aria-checked=true]'); if (c) c.focus(); } },
+      q.name, el('small', null, q.about), el('span', { class: 'mby' }, q.by + (cv ? ' · A0 ' + fmtC(cv.p1[1]) + ', A2 ' + fmtC(cv.p1[25]) + ', A6 ' + fmtC(cv.p1[73]) + ', C8 ' + fmtC(cv.p1[88]) + ' c' : ' · pick it to work it out (about a second)')))));
+    const n = (RT.model && RT.model.nMeas) || 0;
+    setT('mPlotTxt', n ? 'From ' + n + ' measured keys. The heavy line is in use.' : 'No keys measured yet, so these use a typical piano. Run a before pass on Sweep.');
+    const t = byId(X.TEMPER, S.temper), nm = ['A', 'A♯', 'B', 'C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯'];
+    setT('mTemperTxt', S.temper === 'equal' ? 'Every key sounds alike.' : 'Cents from equal, on top of the curve: ' + t.c.map((v, i) => nm[i] + ' ' + fmtC(v)).join(', ') + '.');
+    const r = byId(X.RAISE, S.raise); planRaise();
+    setT('mRaiseTxt', r.about + (S.raise === 'off' ? '' : RT.raise ? ' This piano was ' + fmtC(RT.raise.median) + ' c in the middle of its ' + RT.raise.n + ' keys. ' + X.passes(RT.raise.median) : ' It needs a before pass of this visit to work from.'));
+    $('mRaiseOpt').hidden = S.raise === 'off'; $('mKind').hidden = S.raise !== 'matrix';
+    const w = $('mRaiseWarn'), clash = S.raise !== 'off' && r.order && S.order !== 'free' && S.order !== r.order;
+    w.hidden = !clash; w.textContent = clash ? 'This pitch raise was made for the order “' + byId(X.ORDERS, r.order).name + '”. In another order its amounts will be off.' : '';
+    setT('mOrderTxt', byId(X.ORDERS, S.order).about); setT('mKeyTxt', byId(X.KEYB, S.bKey).about);
+  }
+  function drawMethods() {
+    const L = RT.mCurves || []; if (!L.length || !$('methodsSheet').open) return; let lo = -10, hi = 10;
+    for (const { cv } of L) if (cv) for (let n = 1; n <= 88; n++) { lo = Math.min(lo, cv.p1[n]); hi = Math.max(hi, cv.p1[n]); }
+    lo = Math.max(-60, Math.floor(lo / 10) * 10); hi = Math.min(70, Math.ceil(hi / 10) * 10); const yt = []; for (let v = lo; v <= hi; v += hi - lo > 50 ? 20 : 10) yt.push(v);
+    const P = plot('mPlot', { x0: 0.5, x1: 88.5, y0: lo, y1: hi, yt, xt: KEY_TICKS, xf: keyLbl, yf: v => (v > 0 ? '+' : '') + v }); if (!P) return;
+    const pts = cv => Array.from({ length: 88 }, (_, i) => [i + 1, Math.max(lo, Math.min(hi, cv.p1[i + 1]))]);
+    P.g.globalAlpha = 0.55; for (const { q, cv } of L) if (cv && q.id !== S.curveMethod) line(P, pts(cv), P.C.muted, 1); P.g.globalAlpha = 1;
+    if (RT.curve) line(P, pts(RT.curve), P.C.text, 2.25);
+  }
+  /* --- Last tuning: what the sweep says about how the piano was tuned before it drifted --- */
+  function lastTuningNow() {
+    const p = piano(); if (!p || !E.lastTuning) return null;
+    // the before pass of this visit; if it is short, the newest visit that has one
+    let v = null, sum = null;
+    const before = id => { const m = new Map(); for (const [n, q] of noteSummary(id)) { const l = q.list.filter(s => s.r.pass === 'before'), s = l.length ? q.before : null; if (s) m.set(n, s); } return m; };
+    const vs = p.visits.filter(x => x.kind !== 'client').slice().reverse(); for (const x of vs) { const m = before(x.id); if (!sum || (sum.size < 40 && m.size > sum.size)) { v = x; sum = m; } if (sum.size >= 40) break; }
+    const M = RT.fitModel || I.PRIOR, keys = []; if (!sum) sum = new Map();
+    for (const [n, s] of sum) if (s.r.freq > 0) keys.push({ n, y: 1200 * Math.log2(s.r.freq / (440 * Math.pow(2, (n - 49) / 12))) + 600 * Math.log2(1 + I.modelB(n, M)), sigma: s.r.centsSigma });
+    const o = E.lastTuning.analyse(keys, { mb: (p && p.plainLow) || M.mb || 27, stretch: X.curve('iw', 440, M).p1 });
+    return Object.assign(o, { visit: v, data: keys });
+  }
+  function renderLast() {
+    const o = RT.last = lastTuningNow(), b = $('lastBody'), P = (t, c) => el('p', { class: c || 'lp' }, t); if (!o) { b.replaceChildren(P('No piano selected.')); return; }
+    if (!o.ok) { b.replaceChildren(el('h3', { class: 'lhead' }, 'Not enough to go on yet'), P(o.why), P('On Sweep, run a before pass of the whole keyboard before you turn any pins. Every note name is needed in several octaves.')); return; }
+    const L = E.lastTuning, list = a => a.map(f => L.FAM[f].replace(' or nearly equal', '')).join(' or '), head = { equal: 'Equal temperament, or very close to it', mild: 'A mildly unequal temperament', strong: 'A strongly unequal temperament', meantone: 'A meantone temperament' }[o.family] || 'Can\u2019t tell which temperament';
+    const kids = [el('h3', { class: 'lhead' }, head)];
+    if (o.family) { const t = o.temperaments.filter(q => L.famOf[q.id] === o.family || (q.id === 'mean6' && o.family === 'meantone')).slice(0, 2).map(q => q.name); if (o.family !== 'equal') kids.push(P('Closest: ' + t.join(', then ') + '. Neighbours in this group are too alike to tell apart after a piano has drifted.')); }
+    else kids.push(P(o.scatter > L.CFG.maxScatter ? 'The keys have drifted too unevenly (about ' + o.scatter.toFixed(0) + ' cents each) for any pattern to be trusted.' : o.ruledOut.length ? 'It wasn\u2019t ' + list(o.ruledOut) + '. What is left can\u2019t be separated: the keys have drifted about ' + o.scatter.toFixed(0) + ' cents each on their own.' : 'The keys have drifted about ' + o.scatter.toFixed(0) + ' cents each on their own, as much as the temperaments differ.'));
+    kids.push(el('div', { class: 'fl' }, ...['equal', 'mild', 'strong', 'meantone', 'other'].map(f => el('div', { class: 'lrow' }, el('span', null, f === 'other' ? 'None of these' : L.FAM[f][0].toUpperCase() + L.FAM[f].slice(1)), el('i', null, el('b', { style: 'width:' + (100 * (o.families[f] || 0)).toFixed(1) + '%' })), el('span', null, Math.round(100 * (o.families[f] || 0)) + '%')))));
+    kids.push(P(o.stretch === 'stretched' ? 'The octaves were stretched, as a tuner or a tuning app does it.' : o.stretch === 'none' ? 'The octaves were not stretched: it looks like a plain chromatic tuner, set to the same mathematical pitches on any piano.' : 'Can\u2019t tell whether the octaves were stretched.'));
+    kids.push(P('The middle now sits ' + (Math.abs(o.level) < 0.5 ? 'at A440' : Math.abs(o.level).toFixed(0) + ' cents ' + (o.level < 0 ? 'flat' : 'sharp') + ' of A440 (' + o.now.toFixed(1) + ' Hz)') + '. Pianos drift by more than pitch standards differ, so the last A4 could have been anywhere from ' + Math.round(o.a4[0]) + ' to ' + Math.round(o.a4[1]) + ' Hz.'));
+    if (o.moved.length) kids.push(P('Out of line with their neighbours, so they moved on their own or were tuned another time: ' + o.moved.slice(0, 12).map(q => nn(q.n) + ' ' + fmtC(q.c)).join(', ') + (o.moved.length > 12 ? ' and ' + (o.moved.length - 12) + ' more' : '') + ' c.'));
+    kids.push(el('div', { class: 'fl' }, el('span', { class: 'lbl' }, 'The sweep, less stretch and drift level'), el('div', { class: 'mplot' }, el('canvas', { class: 'fill', id: 'lPlot' }))));
+    kids.push(el('p', { class: 'note-s' }, o.keys + ' keys, before pass of ' + (o.visit ? fmtDate(o.visit.date) : '–') + '. It only speaks when it is over 90% sure. On simulated pianos it was right at least 96% of the time when it did; when the piano was tuned and by whom can\u2019t be read from pitch.'));
+    b.replaceChildren(...kids);
+  }
+  function drawLast() {
+    const o = RT.last; if (!o || !o.ok || !$('lPlot')) return; const M = RT.fitModel || I.PRIOR, st = X.curve('iw', 440, M).p1, pts = o.data.map(k => [k.n, k.y - st[k.n] - o.level]);
+    const P = plot('lPlot', { x0: 0.5, x1: 88.5, y0: -30, y1: 30, yt: [-30, -20, -10, 0, 10, 20, 30], xt: KEY_TICKS, xf: keyLbl, yf: v => (v > 0 ? '+' : '') + v }); if (!P) return;
+    const mv = new Set(o.moved.map(q => q.n)); for (const [n, v] of pts) { P.g.fillStyle = mv.has(n) ? P.C.off : P.C.text; P.g.beginPath(); P.g.arc(P.X(n), P.Y(Math.max(-30, Math.min(30, v))), 2.6 * P.d, 0, 7); P.g.fill(); }
+  }
+
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '7.0', id: '', at: '2026-12-25T05:15:00Z', items: [
+      'Methods, a button on Sweep and in Settings: eight ways to build the tuning curve, three ways to read inharmonicity over the keyboard, eleven unequal temperaments, five pitch raise methods and five tuning orders, each from a published source. Your targets stay as they were until you pick something else.',
+      'Every method works from the same saved strikes. Switching changes no recording or reading, and needs no new sweep. Saved readings are shown against whatever targets you choose.',
+      'Pitch raise: with a method picked, Tune shows how far past the target to pull each string, worked out from how flat the before pass found it, and zero on the meter is that aim. It never asks for more than 20 cents on wound strings or 35 on plain ones, or half that if you pick gentle.',
+      'Tuning order: a bar on Tune names the next key, how to set it and how fast its intervals should beat on this piano. With the “doubling” and “section” ways of reading inharmonicity the beats are less even, and the bar then leaves the comparison out.',
+      'Last tuning, a button on Sweep: after a before pass of at least 40 keys, it works out what kind of temperament the piano was last given and whether the octaves were stretched, and lists strings that moved on their own. It says when it can\u2019t tell, which is often. It was tested on simulated pianos, and on one real piano whose last tuning is known.',
+      'The built-in strike detector and the training recorder are unchanged.'] },
     { v: '6.20', id: '', at: '2026-12-24T09:50:00Z', items: [
       'The new strike detector, still an experiment under Settings, is now a better and smaller one: one small net instead of two. Talking, clapping, other instruments and street sounds are logged as strikes far less often than in 6.19, and it finds more strikes on pianos it never practised on.',
       'On one of the test pianos it is still a little behind the usual detector on the bottom 11 keys.',
@@ -5275,7 +6056,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       for (const m of RT.strikes) if (m.pianoId === p.id && !have.has(m.id)) { const clip = await DB.getClip(m.id); recs.push(Object.assign({}, m, { clip })); }
       recs.sort((a, b) => a.t - b.t);
       const head = { format: 'etd-export', version: 1, app: (typeof NEWS !== 'undefined' && NEWS[0] ? NEWS[0].v : ''), exportedAt: new Date().toISOString(),
-        settings: { a4: S.a4, stretch: S.stretch }, flags: flagsOn(), newDetector: flagOn('netDetector') ? NET.summary() : null, piano: p };
+        settings: { a4: S.a4, stretch: S.stretch, methods: methodsNow() }, flags: flagsOn(), newDetector: flagOn('netDetector') ? NET.summary() : null, piano: p };
       const LIMIT = 15e6, files = []; let cur = [], size = 0;
       const flush = () => { if (cur.length || !files.length) files.push(cur); cur = []; size = 0; };
       for (const r of recs) {
@@ -5358,11 +6139,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     if (d.note !== TR.note) { TR.note = d.note; TR.pts = []; TR.dots = []; }
     const has = d.cents != null && isFinite(d.cents);
     const isNew = d !== TR.lastD;
-    if (isNew) { TR.lastD = d; if (d.final && has) TR.dots.push({ t: ts, c: d.cents, s: curSig() || 0 }); }
+    if (isNew) { TR.lastD = d; if (d.final && has) TR.dots.push({ t: ts, c: d.cents - aimAt(d.note), s: curSig() || 0 }); }
     if (typeof tlTick === 'function') tlTick(d, isNew);
     const live = has && ((d.live && !d.final) || (d.follow === 'live' && RT.follow && performance.now() - RT.follow.liveAt < 400));
     const last = TR.pts[TR.pts.length - 1];
-    if (live && (!last || ts - last.t > 15)) TR.pts.push({ t: ts, c: d.cents, s: d.fsig || 0 });
+    if (live && (!last || ts - last.t > 15)) TR.pts.push({ t: ts, c: d.cents - aimAt(d.note), s: d.fsig || 0 });
     const old = ts - (TR_SPAN + 1) * 1000;
     while (TR.pts.length && TR.pts[0].t < old) TR.pts.shift();
     while (TR.dots.length && TR.dots[0].t < old) TR.dots.shift();
@@ -5535,7 +6316,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         drift = 1200 * Math.log2(q.r.freq / ref.q.r.freq); dsig = Math.hypot(sg, ref.q.r.centsSigma || 0);
         moved = Math.abs(drift) > 2 * dsig + 1;
       }
-      rows.push({ n, c: q.r.cents, sg, drift, dsig, moved, ref });
+      rows.push({ n, c: off(q), sg, drift, dsig, moved, ref });
     }
     return rows;
   }
@@ -6078,7 +6859,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     try {
       if (CAP.open) capFrame();
       if (S.tab === 'tune') {
-        const target = RT.disp && RT.disp.cents != null && isFinite(RT.disp.cents) ? Math.max(-50, Math.min(50, RT.disp.cents)) : null;
+        const target = RT.disp && RT.disp.cents != null && isFinite(RT.disp.cents) ? Math.max(-50, Math.min(50, RT.disp.cents - aimAt(RT.disp.note))) : null;
         let nd = $('needle');
         if (nd) {
           if (target == null) { if (drawNeedle == null) drawNeedle = 0; }
@@ -6265,7 +7046,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     on('capParts', 'click', e => { const b = e.target.closest('[data-part]'); if (b) capStartPart(b.getAttribute('data-part')); });
     on('ccStart', 'click', ccStart); on('ccStop', 'click', ccStop); on('ccSkip', 'click', () => ccAdvance(true));
     on('ccMic', 'click', () => { const b = $('btnMic'); if (b) b.click(); setTimeout(renderCc, 400); });
-    on('curveMethod', 'change', e => { S.curveMethod = e.target.value === 'iw' ? 'iw' : 'blend'; saveSettings(); updateCurve(); renderAll(); renderSettings(); });
+    on('curveMethod', 'change', e => { setMethod('curveMethod', e.target.value); renderSettings(); });
+    bindMethods();
     on('stretch', 'change', e => { S.stretch = e.target.value; saveSettings(); renderAll(); renderSettings(); });
     on('theme', 'change', e => { S.theme = e.target.value; saveSettings(); applyTheme(); relayout(); });
     on('testBarOpt', 'change', e => { S.testBar = e.target.value !== '0'; saveSettings(); renderAll(); relayout(); });
@@ -6305,7 +7087,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     requestAnimationFrame(frame);
     if (!(d && d.S)) safe(() => openSheet('pianoSheet'), 'sheet');
   }
-  window.__etd = { tapLost: typeof tapLost === 'function' ? tapLost : null, CAP, S, RT, SW, NET, setFlag, flagsOn, showTab, setLock, sweepJump, lockCurve, sweepStats, WV, playArray, phase, E, HOLD, releaseFollow: typeof releaseFollow === "function" ? releaseFollow : null };
+  window.__etd = { X, off, setMethod, methodsNow, lastTuningNow, planRaise, aimAt, updateCurve, renderMethods, openSheet, closeSheet, tapLost: typeof tapLost === 'function' ? tapLost : null, CAP, S, RT, SW, NET, setFlag, flagsOn, showTab, setLock, sweepJump, lockCurve, sweepStats, WV, playArray, phase, E, HOLD, releaseFollow: typeof releaseFollow === "function" ? releaseFollow : null };
   try { window.claude?.hot?.snapshot?.(() => ({ S })); } catch (e) { /* ignore */ }
   try {
     if (window.claude?.hot?.ready) window.claude.hot.ready(d => start(d || {}));
