@@ -659,8 +659,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       <div class="rowx" id="mRaiseOpt"><select id="mCap" aria-label="Largest pull past the target"><option value="usual">At most 20 c wound, 35 c plain</option><option value="gentle">Gentle: at most 10 c wound, 20 c plain</option></select><select id="mKind" aria-label="Kind of piano"><option value="grand">Grand</option><option value="upright">Upright</option></select></div>
       <p class="note-s mwarn" id="mRaiseWarn" hidden></p></div>
     <div class="fl"><span class="lbl">Tuning order</span><select id="mOrder"></select><p class="note-s" id="mOrderTxt"></p></div>
-    <div class="fl"><span class="lbl">Inharmonicity over the keyboard</span><select id="mKey"></select><p class="note-s" id="mKeyTxt"></p></div>
-    <div class="fl"><span class="lbl">Inharmonicity of one string</span><select id="mFit"></select></div>
+    <div class="fl"><span class="lbl">Inharmonicity over the keyboard</span><select id="mKey"></select><p class="note-s" id="mKeyTxt"></p><p class="note-s" id="mSkipTxt"></p></div>
+    <div class="fl"><span class="lbl">Inharmonicity of one string</span><select id="mFit"></select><p class="note-s" id="mFitTxt"></p></div>
   </div>
 </dialog>
 <dialog id="lastSheet" aria-label="Last tuning">
@@ -1796,7 +1796,45 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     return cv.cents[n] - cv.cents[m] + 600 * Math.log2((1 + B[n] * a * a) / (1 + B[m] * b * b)) + 1200 * Math.log2(a / b) - 100 * (m - n);
   }
 
-  E.inharm = { measureInharm, pairwiseMedianB, fitAB, fitPiano, modelB, curve, curveIW, intervalMismatch, qOf, PRIOR, IW_W };
+  // Top octaves (C6 up), 7.1: the same strike read over a longer stretch of its ring, each partial at the middle of its energy.
+  // With three strings beating, the peak of a short window wanders by a cent or more from strike to strike; the energy's middle
+  // does not. Partials 1 to 4 (1 to 3 from C7); a peak at exactly twice the first partial is not partial 2, so the search
+  // starts above it. x: samples, on: onset, f0: the string's nominal pitch. Tests: tests/README.md, Round 14.
+  function fitTop(P, B) { // least squares in cents, level and B free
+    let w = P.map(p => p.w);
+    for (let it = 0; it < 25; it++) {
+      let S = 0, Sx = 0, Sy = 0, Sxx = 0, Sxy = 0;
+      P.forEach((p, i) => { const k2 = p.k * p.k, u = 865.617 * k2 / (1 + B * k2), y = p.c - 600 * Math.log2(1 + B * k2); S += w[i]; Sx += w[i] * u; Sy += w[i] * y; Sxx += w[i] * u * u; Sxy += w[i] * u * y; });
+      const D = S * Sxx - Sx * Sx; if (!(D > 0)) return B;
+      const d = (S * Sxy - Sx * Sy) / D, a = (Sy - d * Sx) / S; B = Math.max(1e-6, Math.min(0.2, B + Math.max(-0.5 * B, Math.min(0.5 * B, d))));
+      if (P.length > 3) { const r = P.map(p => Math.abs(p.c - a - 600 * Math.log2(1 + B * p.k * p.k))), q = Math.max(0.3, 1.4826 * r.slice().sort((u, v) => u - v)[r.length >> 1]); w = P.map((p, i) => p.w * (r[i] > 2 * q ? 2 * q / r[i] : 1)); }
+      if (Math.abs(d) < 1e-7 * B) break;
+    }
+    return B;
+  }
+  function measureTop(x, sr, on, n, f0, B0) {
+    if (n < 64 || !(f0 > 0)) return null;
+    const t0 = 0.03, t1 = n >= 83 ? 1.2 : 0.7, K = n >= 76 ? 3 : 4, i0 = on + Math.round(t0 * sr), L = Math.min(Math.round((t1 - t0) * sr), x.length - i0);
+    if (L < 0.3 * sr) return null;
+    let N = 1; while (N < 2 * L) N *= 2;
+    const re = new Float64Array(N), im = new Float64Array(N); for (let i = 0; i < L; i++) re[i] = x[i0 + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (L - 1)));
+    E.fft(re, im);
+    const bz = sr / N, fm = Math.min(0.46 * sr, 16000), pw = i => re[i] * re[i] + im[i] * im[i];
+    const floor = f => { const a = f * Math.pow(2, -0.09), b = f * Math.pow(2, 0.09), v = [], st = Math.max(1, Math.floor((b - a) / bz / 400)); for (let i = Math.max(2, Math.floor(a / bz)); i < Math.min(N / 2 - 1, b / bz); i += st) v.push(pw(i)); v.sort((p, q) => p - q); return v[v.length >> 1] || 1e-30; };
+    const mid = (g, fl) => { const h = g * 8 / 1731, a = Math.max(2, Math.floor((g - h) / bz)), b = Math.ceil((g + h) / bz); let s = 0, q = 0; for (let i = a; i <= b; i++) { const p = Math.max(0, pw(i) - 1.4 * fl); s += p; q += p * i; } return s > 0 ? q / s * bz : null; };
+    const find = (lo, hi) => { let pk = 0, pi = 0; for (let i = Math.max(2, Math.ceil(lo / bz)); i <= Math.min(N / 2 - 2, Math.floor(hi / bz)); i++) { const p = pw(i); if (p > pk && p >= pw(i - 1) && p >= pw(i + 1)) { pk = p; pi = i; } }
+      if (!pi) return null; const fl = floor(pi * bz), sn = 10 * Math.log10(pk / fl); if (sn < 15) return null; let q = pi * bz; for (let i = 0; i < 4; i++) { q = mid(q, fl); if (!q) return null; } return { f: q, sn }; };
+    let B = B0 || modelB(n); const cc = k => 600 * Math.log2((1 + k * k * B) / (1 + B)), oct = c => Math.pow(2, c / 1200), P = [], f1 = f0 * Math.sqrt(1 + B), a1 = find(f1 * oct(-25), f1 * oct(25));
+    if (!a1) return null;
+    P.push({ k: 1, c: 0, w: Math.min(1, (a1.sn - 10) / 20) });
+    for (let k = 2; k <= K; k++) { const e = cc(k), known = P.length >= 2, lo = known ? 0.72 * e : Math.max(0.4 * e, Math.min(5, 0.6 * e)), hi = known ? 1.35 * e : 2.3 * e + 4, q = k * a1.f;
+      if (q * oct(lo) > fm) break;
+      const r = find(q * oct(lo), Math.min(fm, q * oct(hi))); if (!r) continue;
+      P.push({ k, c: 1200 * Math.log2(r.f / q), w: Math.min(1, (r.sn - 10) / 20) }); B = fitTop(P, B); }
+    return P.length >= 2 && B > 1e-5 ? { B, np: P.length, parts: P } : null;
+  }
+
+  E.inharm = { measureInharm, measureTop, pairwiseMedianB, fitAB, fitPiano, modelB, curve, curveIW, intervalMismatch, qOf, PRIOR, IW_W };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* Octave played together: detect the dyad (lower key n, upper n+12) and measure how wide it is.
@@ -2553,53 +2591,58 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   const STRING = [
     { id: 'robust', name: 'Weighted line, outliers rejected', by: 'the app\u2019s own, after Hodgkinson 2009' },
     { id: 'lad', name: 'Least absolute deviation line', by: 'Rigaud, David & Daudet 2011', fit: stringLAD },
+    { id: 'long', name: 'Weighted line, longer look at the top', by: 'the app\u2019s own', about: 'As the first, but from C6 up each strike\u2019s saved clip is read again over a longer ring. Steadier from strike to strike.', top: true },
     { id: 'pairs', name: 'Median of all partial pairs', by: 'Hodgkinson 2009, Dixon 2012', fit: stringPairs },
   ];
-  // B per key from all strikes: [{n, B, lnSig, count}], the same shape and rules as the app's own list
-  function measure(strikes, id) {
-    const F = STRING.find(q => q.id === id), by = new Map();
+  // B per key from all strikes: [{n, B, lnSig, count}], the same shape and rules as the app's own list.
+  // top: strike -> { B, np } or null, the longer reading of a strike from C6 up (inharm.js, measureTop); only 'long' uses it
+  const perCent = B => 1 / (600 / Math.LN2 * (4 * B / (1 + 4 * B) - B / (1 + B))); // change in ln B that moves partial 2 by a cent
+  function measure(strikes, id, top) {
+    const F = STRING.find(q => q.id === id), by = new Map(), put = (n, o) => { if (!by.has(n)) by.set(n, []); by.get(n).push(o); };
     for (const s of strikes) {
-      const r = s.r; if (!(r && r.B > 0 && r.nParts >= 3)) continue;
+      const r = s.r; if (!r) continue;
+      if (F && F.top && top && s.note >= 64) { const q = top(s); if (q && q.B > 1e-6 && q.B < 0.2) { put(s.note, { B: q.B, lnSig: Math.max(0.03, r.lnSig || 0.1), e: perCent(q.B) * (s.note >= 76 ? 0.7 : 0.25) * (q.np < 3 ? 2 : 1), top: true }); continue; } }
+      if (!(r.B > 0 && r.nParts >= 3)) continue;
       let B = r.B;
       if (F && F.fit && s.parts && s.parts.length >= 3) { const q = F.fit(s.parts); if (q && q.B > 1e-6 && q.B < 0.2) B = q.B; }
-      if (!by.has(s.note)) by.set(s.note, []);
-      by.get(s.note).push({ B, lnSig: r.lnSig || 1 });
+      // e: how far two strikes of one key differ, by register (tests, Round 14)
+      put(s.note, { B, lnSig: r.lnSig || 1, e: Math.max(perCent(B) * (s.note >= 76 ? 1.2 : s.note >= 64 ? 0.5 : s.note >= 52 ? 0.12 : 0.04), 0.004 + 0.5 * (r.lnSig || 0.1)) });
     }
     const out = [];
-    for (const [n, L] of by) { const b = L.map(q => Math.log(q.B)).sort((p, q) => p - q), sg = L.map(q => q.lnSig).sort((p, q) => p - q);
-      out.push({ n, B: Math.exp(b[b.length >> 1]), lnSig: Math.max(0.08, sg[sg.length >> 1] / Math.sqrt(L.length)), sig: Math.max(n > 64 ? 0.08 : 0.02, /* how well real strikes of one key agree, tests Round 13 */ 1.5 * sg[sg.length >> 1] / Math.sqrt(L.length)), count: L.length }); }
+    for (const [n, L0] of by) { const L = L0.some(q => q.top) ? L0.filter(q => q.top) : L0, b = L.map(q => Math.log(q.B)).sort((p, q) => p - q), sg = L.map(q => q.lnSig).sort((p, q) => p - q);
+      out.push({ n, B: Math.exp(b[b.length >> 1]), lnSig: Math.max(0.08, sg[sg.length >> 1] / Math.sqrt(L.length)), sig: Math.max(n > 64 ? 0.08 : 0.02, 1.5 * sg[sg.length >> 1] / Math.sqrt(L.length)), err: Math.max(0.02, med(L.map(q => q.e)) / Math.sqrt(L.length)), count: L.length }); }
     return out;
   }
 
   /* ================= 2. Inharmonicity over the keyboard ================= */
   // Every fit returns the app's usual model object; the two that are not a formula add Barr[1..88], which modelB reads.
-  // section: ln B smoothed separately on each side of the wound/plain break, as distance from the Rigaud fit, over the
-  //          nearest measured notes (published pieces: smoothing of ln B, local averaging, a real break is not smoothed).
+  // section: starts from the Rigaud fit and follows the readings around it, separately on each side of the wound/plain break
+  //          (7.1: a Gaussian process with a reach of about six keys and a heavy tail, so a stray reading pulls little; its
+  //          settings were chosen on eight published pianos). It also says how sure it is of a key nobody struck: skipSd.
+  const GP = { s: 0.25, l: 6, key: 0.04, stray: 0.5, trust: 0.55 };
   function fitSection(meas, opt) {
-    const M = I.fitPiano(meas, opt), pts = meas.filter(o => o.B > 0 && isFinite(o.B));
-    if (pts.length < 4) return M;
-    const base = n => Math.log(I.modelB(n, M)), side = n => (M.mb && n < M.mb ? 0 : 1);
-    // key-to-key scatter of real strings around a smooth line (about 7 %; Shah & Valimaki 2020 report 5 to 18 %)
-    const T = 0.07, arr = new Array(89).fill(0);
-    const res = pts.map(o => { const e = o.sig || o.lnSig; return { n: o.n, r: Math.log(o.B) - base(o.n), v: e * e + T * T, s: side(o.n) }; });
-    for (let n = 1; n <= 88; n++) {
-      const near = res.filter(o => o.s === side(n)).map(o => ({ o, d: Math.abs(o.n - n) })).sort((a, b) => a.d - b.d);
-      if (!near.length) { arr[n] = Math.exp(base(n)); continue; }
-      const h = Math.max(2, near.length >= 4 ? near[3].d * 0.8 : near[near.length - 1].d + 2); // reach the nearest 4 notes
-      // robust centre first, so one bad reading cannot pull its neighbours
-      const close = near.filter(q => q.d <= 3 * h).slice(0, 9), m0 = med(close.map(q => q.o.r));
-      let sw = 1 / 0.25, sx = 0; // weak pull to the Rigaud line (sd 0.5 in ln B)
-      for (const { o, d } of close) {
-        const z = Math.abs(o.r - m0) / Math.sqrt(o.v + 0.02), w = Math.exp(-0.5 * (d / h) * (d / h)) / o.v * (z > 2 ? 2 / z : 1);
-        sw += w; sx += w * o.r;
-      }
-      const m = sx / sw, own = res.find(o => o.n === n);
-      // a string's own scatter is real: give its reading the weight it has earned (reading error against T), unless it is a stray
-      let q = m; if (own) { const v = own.v - T * T, z = Math.abs(own.r - m) / Math.sqrt(own.v); if (z < 3.5) q = m + (own.r - m) * T * T / (T * T + v); }
-      arr[n] = Math.exp(base(n) + q);
+    const M = I.fitPiano(meas, opt), pts = meas.filter(o => o.B > 0 && isFinite(o.B)), N = pts.length;
+    if (N < 4) return M;
+    const base = n => Math.log(I.modelB(n, M)), side = n => (M.mb && n < M.mb ? 0 : 1), K = (a, b) => (side(a) === side(b) ? GP.s * GP.s * Math.exp(-0.5 * (a - b) * (a - b) / (GP.l * GP.l)) : 0);
+    const er = pts.map(o => { const e = o.err || Math.max(0.02, o.sig || o.lnSig || 0.1); return e * e; }), r = pts.map(o => Math.log(o.B) - base(o.n)), key = GP.key * GP.key;
+    let w = new Array(N).fill(1), L, al;
+    for (let it = 0; it < 6; it++) {
+      L = pts.map((o, i) => pts.map((q, j) => K(o.n, q.n) + (i === j ? (key + er[i]) / w[i] : 0)));
+      for (let j = 0; j < N; j++) { for (let q = 0; q < j; q++) L[j][j] -= L[j][q] * L[j][q]; L[j][j] = Math.sqrt(L[j][j]); for (let i = j + 1; i < N; i++) { for (let q = 0; q < j; q++) L[i][j] -= L[i][q] * L[j][q]; L[i][j] /= L[j][j]; } }
+      const z = []; for (let i = 0; i < N; i++) { let t = r[i]; for (let q = 0; q < i; q++) t -= L[i][q] * z[q]; z[i] = t / L[i][i]; }
+      al = new Array(N); for (let i = N - 1; i >= 0; i--) { let t = z[i]; for (let q = i + 1; q < N; q++) t -= L[q][i] * al[q]; al[i] = t / L[i][i]; }
+      w = al.map((a, i) => { const v = key + er[i], e = a * v / w[i]; return 5 / (4 + e * e / v); });
     }
-    return Object.assign({}, M, { Barr: arr });
+    const Barr = new Array(89).fill(0), skipSd = new Array(89).fill(0), at = new Map(pts.map((o, i) => [o.n, i]));
+    for (let n = 1; n <= 88; n++) {
+      const u = pts.map(o => K(n, o.n)); let m = 0; for (let i = 0; i < N; i++) m += u[i] * al[i];
+      if (at.has(n)) { const i = at.get(n), d = r[i] - m; if (Math.abs(d) < GP.stray) { const v = Math.max(key, d * d); m += d * v / (v + er[i]); } } // a struck key keeps the part of its reading that isn't reading error, unless it is wild
+      else { let v = GP.s * GP.s; const z = []; for (let i = 0; i < N; i++) { let t = u[i]; for (let q = 0; q < i; q++) t -= L[i][q] * z[q]; z[i] = t / L[i][i]; v -= z[i] * z[i]; } skipSd[n] = Math.sqrt(Math.max(0, v) + key) / perCent(Math.exp(base(n) + m)); }
+      Barr[n] = Math.exp(base(n) + m);
+    }
+    return Object.assign({}, M, { Barr, skipSd }); // skipSd: cents of partial 2, 0 for a struck key
   }
+  const canSkip = M => (M && M.skipSd ? M.skipSd.map(v => v < GP.trust) : null); // true: struck, or known well enough without
   // doubling: Carpenter's patents (US 6,613,971): measured notes keep their own value; others follow a local doubling
   //           constant averaged over up to 5 measured notes on each side (8.3 keys per doubling where nothing is known).
   function fitDoubling(meas, opt) {
@@ -2843,7 +2886,29 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     { id: 'dissonance', name: 'Least roughness', by: 'Giordano 2015', about: 'Each octave is as wide as makes its two notes sound smoothest together, from this piano\u2019s own partials.', make: curveDis },
     { id: 'entropy', name: 'Lowest entropy', by: 'Hinrichsen 2012', about: 'Moves keys until all the partials of the piano pile up as tightly as they can.', make: curveEnt },
   ];
-  function curve(id, a4, M, ctx) { const q = CURVES.find(c => c.id === id) || CURVES[0]; return Object.assign(q.make(a4, M, ctx), { method: q.id }); }
+  // Beat windows (7.1). Where a curve leaves the thirds and sixths between F3 and A4 speeding up in the wrong order on this
+  // piano's strings, the keys F3 to G#4 move by the least that puts them right, usually under half a cent (least squares with
+  // inequalities, one at a time). Never touches the app's first two curves on the two smooth lines, its default.
+  let WIN = null;
+  function evenWindows(cv, margin) {
+    if (!WIN) { WIN = []; for (const s of CERISANO) for (const q of s.chk) if (q.less) WIN.push([q.less, q.mid], [q.mid, q.more]); for (let k = 33; k < 45; k++) WIN.push([{ lo: k, hi: k + 4, a: 5, b: 4 }, { lo: k + 1, hi: k + 5, a: 5, b: 4 }]); }
+    const d = new Array(89).fill(0), lam = new Array(WIN.length).fill(0), f = (n, k) => cv.f[n] * Math.pow(2, d[n] / 1200) * k * Math.sqrt(1 + cv.B[n] * k * k), sg = z => (z.hi - z.lo === 3 ? -1 : 1), rate = z => sg(z) * (f(z.hi, z.b) - f(z.lo, z.a)), u = Math.LN2 / 1200;
+    if (WIN.every(([l, m]) => rate(m) > rate(l) + 0.05)) return cv;
+    for (let it = 0; it < 400; it++) { let worst = 0;
+      WIN.forEach(([l, m], i) => { const G = new Map(), add = (n, v) => { if (n !== 49) G.set(n, (G.get(n) || 0) + v); };
+        add(m.hi, sg(m) * f(m.hi, m.b) * u); add(m.lo, -sg(m) * f(m.lo, m.a) * u); add(l.hi, -sg(l) * f(l.hi, l.b) * u); add(l.lo, sg(l) * f(l.lo, l.a) * u);
+        let q = 0; for (const v of G.values()) q += v * v; const need = margin - (rate(m) - rate(l)), t = Math.max(-lam[i], need / q); worst = Math.max(worst, need); if (!t) return; lam[i] += t; for (const [n, v] of G) d[n] += t * v; });
+      if (worst < 0.01) break; }
+    if (d.some(v => !isFinite(v) || Math.abs(v) > 3)) return cv; // strings too uneven for it: leave the curve as published
+    const out = Object.assign({}, cv, { f: cv.f.slice(), cents: cv.cents.slice(), p1: cv.p1.slice(), evened: Math.max(...d.map(Math.abs)) });
+    for (let n = 33; n < 49; n++) { out.f[n] *= Math.pow(2, d[n] / 1200); out.cents[n] += d[n]; out.p1[n] += d[n]; }
+    return out;
+  }
+  function curve(id, a4, M, ctx) {
+    const q = CURVES.find(c => c.id === id) || CURVES[0]; let cv = q.make(a4, M, ctx);
+    if (!((q.id === 'blend' || q.id === 'iw') && !(M && M.Barr)) && !(ctx && ctx.asPublished)) cv = evenWindows(cv, 0.12);
+    return Object.assign(cv, { method: q.id });
+  }
 
   /* ================= 4. Temperaments: cents from equal, A = 0, in the order A A# B C C# D D# E F F# G G# ================= */
   const tp = (id, name, by, C, Cs, D, Ds, Ee, F, Fs, G, Gs, A, As, Bb) => ({ id, name, by, c: [A, As, Bb, C, Cs, D, Ds, Ee, F, Fs, G, Gs].map(v => v - A) });
@@ -2959,7 +3024,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     { id: 'roeder', name: 'Fourths and fifths', by: 'the traditional chain, as Roeder gives it', strip: true, about: 'A3 to A4 by fourths and fifths, back to where it began.', steps: () => after(ROEDER) },
   ];
 
-  E.methods = { STRING, KEYB, CURVES, TEMPER, RAISE, ORDERS, CAPS, measure, stringLAD, stringPairs, curve, temper, temperAt, raise, passes, matrix, beats, levels, startEnt, temperVT, base, width, rough, key: N, _: { fitSection, fitDoubling, curveReyburn, curveEnt, curveDis, solve, RB, curveVT } };
+  E.methods = { canSkip, STRING, KEYB, CURVES, TEMPER, RAISE, ORDERS, CAPS, measure, stringLAD, stringPairs, curve, temper, temperAt, raise, passes, matrix, beats, levels, startEnt, temperVT, base, width, rough, key: N, _: { fitSection, fitDoubling, curveReyburn, curveEnt, curveDis, solve, RB, curveVT } };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* How was this piano tuned last time? (7.0) From one sweep of an out-of-tune piano: which family of temperament, whether the
@@ -2982,8 +3047,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   const CAND = X.TEMPER.map(t => ({ id: t.id, name: t.name, c: t.c, fam: famOf[t.id] })).concat([{ id: 'mean6', name: 'Sixth-comma meantone', c: m6, fam: 'meantone' }]);
   const nFam = {}; for (const c of CAND) nFam[c.fam] = (nFam[c.fam] || 0) + 1;
   const pc = n => (n - 1) % 12;
-  // how sure it has to be before it says anything; set on practice pianos only (seeds 1 to 4)
-  const CFG = { bar: { equal: 0.92, mild: 0.97, strong: 0.96, meantone: 0.9 }, pStretch: 0.93, zAir: 2.5, minAir: 4, minKeys: 40, maxScatter: 9, a4lo: -17, a4hi: 42, zMoved: 5, movedMin: 7 };
+  // how sure it has to be before it says anything; set on practice pianos only (seeds 1 to 4). bar: it says so; likely: it says
+  // "probably" (7.1). The answer rate is held down by how unevenly strings drift, not by the arithmetic: a judge told the drift
+  // exactly answers no more often (tests/README.md, Round 14)
+  const CFG = { bar: { equal: 0.92, mild: 0.97, strong: 0.96, meantone: 0.9 }, likely: { equal: 0.85, mild: 0.92, strong: 0.85, meantone: 0.8 }, likelyScatter: 12, pStretch: 0.93, zAir: 3, minAir: 5, minKeys: 40, maxScatter: 9, a4lo: -17, a4hi: 42, zMoved: 5, movedMin: 7 };
 
   // shape of a humidity change over the keys: 1 in the middle, more just above the wound strings, less in bass and top
   const air = (n, mb) => { const top = n > 64 ? 1 - 0.5 * Math.min(1, (n - 64) / 20) : 1; return n < mb ? 0.8 : top * (1 + 1.4 * Math.exp(-(n - mb) / 5)); };
@@ -3021,6 +3088,28 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     return { s, w, nv, res };
   }
 
+  // 7.1: how well one tuning explains the readings, each with its own weights for wild strings (variational Student t, 3 degrees
+  // of freedom), and with four sizes for the tuner's own slips by note name, because slips repeat in every octave as a temperament does
+  const SLIP = [[0.6, 0.25], [1.1, 0.35], [1.7, 0.25], [2.4, 0.15]], NU = 3;
+  const lgam = z => { const c = [676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7]; z -= 1; let x = 0.99999999999980993; for (let i = 0; i < 8; i++) x += c[i] / (z + i + 1); const t = z + 7.5; return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(x); };
+  const digam = x => { let r = 0; while (x < 6) { r -= 1 / x; x++; } const f = 1 / (x * x); return r + Math.log(x) - 0.5 / x - f * (1 / 12 - f * (1 / 120 - f / 252)); };
+  function inverse(L, N) { const J = new Float64Array(N * N), R = new Float64Array(N * N); for (let c = 0; c < N; c++) for (let i = c; i < N; i++) { let s = i === c ? 1 : 0; for (let k = c; k < i; k++) s -= L[i * N + k] * J[k * N + c]; J[i * N + c] = s / L[i * N + i]; }
+    for (let i = 0; i < N; i++) for (let j = 0; j <= i; j++) { let s = 0; for (let k = i; k < N; k++) s += J[k * N + i] * J[k * N + j]; R[i * N + j] = R[j * N + i] = s; } return R; }
+  function explain(K, r, s, w0, ks, sg, its, freeScale) {
+    const N = r.length, w = Float64Array.from(w0), nv = new Float64Array(N), a = (NU + 1) / 2; let bound = -Infinity;
+    for (let it = 0; it < its; it++) {
+      const A = Float64Array.from(K), v = i => Math.pow(s * topM(ks[i]), 2) / w[i]; for (let i = 0; i < N; i++) { nv[i] = v(i) + sg[i] * sg[i]; A[i * N + i] += nv[i]; }
+      if (!cholesky(A, N)) return null;
+      const R = inverse(A, N); bound = 0; for (let i = 0; i < N; i++) bound -= Math.log(A[i * N + i]);
+      const e2 = new Float64Array(N); let num = 0;
+      for (let i = 0; i < N; i++) { let al = 0; for (let j = 0; j < N; j++) al += R[i * N + j] * r[j]; bound -= 0.5 * al * r[i];
+        const e = nv[i] * al, ve = Math.max(0, nv[i] - nv[i] * nv[i] * R[i * N + i]), f = v(i) / nv[i]; e2[i] = (e * e + ve) * f * f + (1 - f) * f * nv[i]; num += w[i] * e2[i] / Math.pow(topM(ks[i]), 2);
+        const b = NU / 2 + 0.5 * e2[i] / Math.pow(s * topM(ks[i]), 2); bound -= (a - NU / 2) * digam(a) - lgam(a) + lgam(NU / 2) + NU / 2 * (Math.log(b) - Math.log(NU / 2)) + a * (NU / 2 - b) / b; }
+      if (it < its - 1) { for (let i = 0; i < N; i++) w[i] = (NU + 1) / (NU + e2[i] / Math.pow(s * topM(ks[i]), 2)); if (freeScale) s = Math.max(0.6, Math.sqrt(num / N)); }
+    }
+    return { l: bound, s, w };
+  }
+
   /* keys: [{ n, y, sigma }] y = cents of the first partial from equal temperament at A4 = 440.
      opt: { mb: lowest plain string, stretch: p1 curve [1..88] of this piano (any stretch method, equal temperament) } */
   function analyse(keys, opt) {
@@ -3035,16 +3124,18 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     // --- weigh every temperament and stretch against the same drift
     const A = smooth(ks, mb, 1.4); for (let i = 0; i < N; i++) A[i * N + i] += sc.nv[i]; if (!cholesky(A, N)) { out.ok = false; return out; }
     const F = smooth(ks, mb, 7); for (let i = 0; i < N; i++) F[i * N + i] += sc.nv[i]; cholesky(F, N);
-    const AL = [0, 0.6, 1, 1.4], rows = [], ld = M => { let s = 0; for (let i = 0; i < N; i++) s += Math.log(M[i * N + i]); return s; };
-    const wy = white(A, N, y), wS = white(A, N, ks.map(n => St[n] || 0)); // y is relative to stretch 1
-    const fy = white(F, N, y), fS = white(F, N, ks.map(n => St[n] || 0));
-    for (const c of CAND) { const wT = white(A, N, ks.map(n => c.c[pc(n)])); for (const a of AL) { const r = new Float64Array(N); for (let i = 0; i < N; i++) r[i] = wy[i] - (a - 1) * wS[i] - wT[i]; rows.push({ c, a, l: -0.5 * dot(r, r) - ld(A) - Math.log(nFam[c.fam]) + Math.log(a === 0 ? 0.4 : 0.2) }); } }
-    for (const a of AL) { const r = new Float64Array(N); for (let i = 0; i < N; i++) r[i] = fy[i] - (a - 1) * fS[i]; rows.push({ c: { id: 'other', name: 'none of the known ones', fam: 'other' }, a, l: -0.5 * dot(r, r) - ld(F) + Math.log(a === 0 ? 0.4 : 0.2) + Math.log(0.5) }); }
+    const AL = [0, 0.6, 1, 1.4], rows = [], free = smooth(ks, mb, 7), f0 = explain(free, y, 4, new Float64Array(N).fill(1), ks, sg, 14, true); if (!f0) { out.ok = false; out.why = 'The readings could not be fitted.'; return out; }
+    out.scatter = f0.s; const KS = SLIP.map(q => smooth(ks, mb, q[0])), pre = KS.map(K => { const Q = Float64Array.from(K); for (let i = 0; i < N; i++) Q[i * N + i] += Math.pow(f0.s * topM(ks[i]), 2) / f0.w[i] + sg[i] * sg[i]; cholesky(Q, N); let ld = 0; for (let i = 0; i < N; i++) ld += Math.log(Q[i * N + i]); return { Q, ld }; });
+    const rest = (c, a) => Float64Array.from(ks, (n, i) => y[i] - (a - 1) * (St[n] || 0) - (c ? c.c[pc(n)] : 0)); // y is relative to stretch 1
+    for (const c of CAND) for (const a of AL) { const r = rest(c, a); SLIP.forEach((q, k) => { const z = white(pre[k].Q, N, r), pr = Math.log(q[1]) - Math.log(nFam[c.fam]) + Math.log(a === 0 ? 0.4 : 0.2); rows.push({ c, a, k, r, pr, l: -0.5 * dot(z, z) - pre[k].ld + pr }); }); }
+    const lead = Math.max(...rows.map(q => q.l)); // the leaders get weights of their own; the rest are out of it
+    for (const q of rows) { if (q.l < lead - 9) { q.l = -1e9; continue; } const f = explain(KS[q.k], q.r, f0.s, f0.w, ks, sg, 5); q.l = f ? f.l + q.pr : -1e9; }
+    for (const a of AL) { const f = explain(free, rest(null, a), f0.s, f0.w, ks, sg, 5); rows.push({ c: { id: 'other', name: 'none of the known ones', fam: 'other' }, a, l: (f ? f.l : -1e9) + Math.log(a === 0 ? 0.4 : 0.2) + Math.log(0.5) }); }
     const top = Math.max(...rows.map(r => r.l)); let Z = 0; for (const r of rows) { r.p = Math.exp(r.l - top); Z += r.p; } for (const r of rows) r.p /= Z;
     const pf = {}, pt = {}, ps = {}; for (const r of rows) { pf[r.c.fam] = (pf[r.c.fam] || 0) + r.p; pt[r.c.id] = (pt[r.c.id] || 0) + r.p; ps[r.a] = (ps[r.a] || 0) + r.p; }
-    const best = Object.keys(pf).sort((a, b) => pf[b] - pf[a])[0], noisy = sc.s > C.maxScatter;
+    const best = Object.keys(pf).sort((a, b) => pf[b] - pf[a])[0], noisy = f0.s > C.maxScatter;
     out.families = pf; out.temperaments = Object.keys(pt).map(id => ({ id, name: (CAND.find(c => c.id === id) || { name: 'none of the known ones' }).name, p: pt[id] })).sort((a, b) => b.p - a.p);
-    out.family = !noisy && best !== 'other' && pf[best] >= C.bar[best] ? best : null; out.familyName = out.family ? FAM[out.family] : null; out.pFamily = pf[best];
+    out.family = !noisy && best !== 'other' && pf[best] >= C.bar[best] ? best : null; out.likely = out.family || (f0.s <= C.likelyScatter && best !== 'other' && pf[best] >= C.likely[best]) ? best : null; out.familyName = out.likely ? FAM[out.likely] : null; out.pFamily = pf[best];
     out.ruledOut = noisy ? [] : Object.keys(FAM).filter(f => pf[f] < 0.01); // families the readings speak against
     // --- stretch
     out.pPlain = ps[0]; out.stretch = noisy ? null : ps[0] >= C.pStretch ? 'none' : ps[0] <= 1 - C.pStretch ? 'stretched' : null;
@@ -3679,7 +3770,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function updateCurve() {
     if (!I) return;
     const p = piano(), pl = p && p.plainLow, how = S.bFit + '|' + S.bKey, isStd = how === 'robust|rigaud';
-    const fit = list => { const meas = X.measure(list, S.bFit); let M;
+    const fit = list => { const meas = X.measure(list, S.bFit, topOf); let M;
       try { M = (X.KEYB.find(q => q.id === S.bKey) || X.KEYB[0]).fit(meas, pl ? { mb: pl } : null); } catch (e) { console.error('fit', e); M = Object.assign({}, I.PRIOR, { nMeas: 0 }); }
       return { M, meas }; };
     // the live fit always updates (the Sweep charts and the stability measure use it); a locked curve sets the targets
@@ -3712,6 +3803,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     else RT.curve = mk(M, S.curveMethod, list);
     RT.curveKey = ck; RT.curveM = M;
     try { RT.altCurve = mk(M, alt, list); } catch (e) { RT.altCurve = null; }
+    loadTop(); // 7.1: only does anything with the longer look at the top picked
     E.P.curveCents = RT.curve.cents;
     E.P.Bkey = RT.curve.B;
     planRaise();
@@ -3795,7 +3887,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const ab = await DB.getClip(id);
     if (!ab) return;
     RT.clipCache.delete(id);
-    meta.clipQ = clip.q;
+    meta.clipQ = clip.q; RT.topB.delete(id);
     await DB.putStrike(Object.assign({}, meta, { sr: clip.sr, clip: clip.buf }));
   }
   // Keep at most 8 strikes per note per visit: always keep the first and the best, drop the worst of the rest.
@@ -5764,6 +5856,31 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   const pianoKind = () => (piano() && piano().kind === 'upright' ? 'upright' : 'grand');
   const breakKey = () => { const p = piano(); return (p && p.plainLow) || (RT.model && RT.model.mb) || 27; };
   const byId = (L, id) => L.find(q => q.id === id) || L[0];
+  /* --- a longer look at the top (7.1): C6 up is read again from the saved clip. Kept in memory only; nothing saved changes --- */
+  RT.topB = new Map(); RT.topJob = null;
+  const topOf = s => RT.topB.get(s.id) || null;
+  const needsTop = s => s.note >= 64 && s.r && s.r.freq > 0 && !RT.topB.has(s.id);
+  function loadTop() {
+    if (S.bFit !== 'long' || RT.topJob || !RT.strikes.some(needsTop)) return;
+    const pid = S.pianoId;
+    RT.topJob = (async () => {
+      const L = RT.strikes.filter(needsTop); let t = performance.now();
+      for (const s of L) {
+        let v = null;
+        try {
+          const ab = await DB.getClip(s.id), sr = s.sr || 24000;
+          if (ab) { const q = new Int16Array(ab), x = new Float32Array(q.length); for (let i = 0; i < q.length; i++) x[i] = q[i] / 32768;
+            v = I.measureTop(x, sr, Math.round(0.01 * sr), s.note, s.r.freq) || null; }
+        } catch (e) { v = null; }
+        RT.topB.set(s.id, v);
+        if (performance.now() - t > 30) { await new Promise(q => setTimeout(q, 0)); t = performance.now(); }
+      }
+    })().catch(e => console.error('top', e)).then(() => {
+      RT.topJob = null; if (S.bFit !== 'long' || S.pianoId !== pid) return;
+      if (RT.tgtSnap) RT.tgtSnap.M = {}; // the same strikes, now read
+      RT.curveKey = null; updateCurve(); renderAll(); if ($('methodsSheet').open) { renderMethods(); drawMethods(); }
+    });
+  }
   function methodsNow() { return { curve: S.curveMethod, string: S.bFit, keyboard: S.bKey, temperament: S.temper, raise: S.raise, cap: S.raiseCap, order: S.order }; }
   function methodsLine() {
     return [byId(X.CURVES, S.curveMethod).name, byId(X.TEMPER, S.temper).name.replace('Equal', 'Equal temperament'), S.raise === 'off' ? 'no pitch raise' : 'pitch raise: ' + byId(X.RAISE, S.raise).name, S.order === 'free' ? 'no set order' : byId(X.ORDERS, S.order).name].join(' · ');
@@ -5861,6 +5978,19 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     const w = $('mRaiseWarn'), clash = S.raise !== 'off' && r.order && S.order !== 'free' && S.order !== r.order;
     w.hidden = !clash; w.textContent = clash ? 'This pitch raise was made for the order “' + byId(X.ORDERS, r.order).name + '”. In another order its amounts will be off.' : '';
     setT('mOrderTxt', byId(X.ORDERS, S.order).about); setT('mKeyTxt', byId(X.KEYB, S.bKey).about);
+    const f = byId(X.STRING, S.bFit), top = RT.strikes.filter(s => s.note >= 64 && s.r);
+    setT('mFitTxt', (f.about || '') + (S.bFit !== 'long' ? '' : RT.topJob ? ' Reading the saved clips\u2026' : top.length ? ' ' + top.filter(topOf).length + ' of ' + top.length + ' strikes up there were read again.' : ''));
+    setT('mSkipTxt', skipLine());
+  }
+  // which keys nobody struck are known well enough from their neighbours, and which are not (within about a cent)
+  function skipLine() {
+    const m = RT.meas || []; if (m.length < 12) return '';
+    let M = null; try { const p = piano(); M = X.KEYB.find(q => q.id === 'section').fit(m, p && p.plainLow ? { mb: p.plainLow } : null); } catch (e) { return ''; }
+    const ok = X.canSkip(M), hit = new Set(m.map(o => o.n)), miss = [], fine = []; if (!ok) return '';
+    const near = n => [1, 2, 3].some(q => hit.has(n - q)) && [1, 2, 3].some(q => hit.has(n + q)); // tested no further than three keys from a struck one on each side
+    for (let n = 1; n <= 88; n++) if (!hit.has(n)) (ok[n] && near(n) ? fine : miss).push(n);
+    const runs = L => { const o = []; for (const n of L) { const q = o[o.length - 1]; if (q && q[1] === n - 1) q[1] = n; else o.push([n, n]); } return o.map(([a, b]) => (a === b ? nn(a) : nn(a) + '\u2013' + nn(b))).join(', '); };
+    return !miss.length && !fine.length ? 'Every key has a reading.' : (miss.length ? 'Worth striking, because their neighbours don\u2019t settle them: ' + runs(miss) + '. ' : '') + (fine.length ? 'Safe to skip: ' + runs(fine) + '.' : '');
   }
   function drawMethods() {
     const L = RT.mCurves || []; if (!L.length || !$('methodsSheet').open) return; let lo = -10, hi = 10;
@@ -5886,16 +6016,19 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   function renderLast() {
     const o = RT.last = lastTuningNow(), b = $('lastBody'), P = (t, c) => el('p', { class: c || 'lp' }, t); if (!o) { b.replaceChildren(P('No piano selected.')); return; }
     if (!o.ok) { b.replaceChildren(el('h3', { class: 'lhead' }, 'Not enough to go on yet'), P(o.why), P('On Sweep, run a before pass of the whole keyboard before you turn any pins. Every note name is needed in several octaves.')); return; }
-    const L = E.lastTuning, list = a => a.map(f => L.FAM[f].replace(' or nearly equal', '')).join(' or '), head = { equal: 'Equal temperament, or very close to it', mild: 'A mildly unequal temperament', strong: 'A strongly unequal temperament', meantone: 'A meantone temperament' }[o.family] || 'Can\u2019t tell which temperament';
+    const L = E.lastTuning, list = a => a.map(f => L.FAM[f].replace(' or nearly equal', '')).join(' or '), may = !o.family && o.likely, fam = o.family || o.likely,
+      head = (may ? { equal: 'Probably equal temperament, or very close to it', mild: 'Probably a mildly unequal temperament', strong: 'Probably a strongly unequal temperament', meantone: 'Probably a meantone temperament' } : { equal: 'Equal temperament, or very close to it', mild: 'A mildly unequal temperament', strong: 'A strongly unequal temperament', meantone: 'A meantone temperament' })[fam] || 'Can\u2019t tell which temperament';
     const kids = [el('h3', { class: 'lhead' }, head)];
-    if (o.family) { const t = o.temperaments.filter(q => L.famOf[q.id] === o.family || (q.id === 'mean6' && o.family === 'meantone')).slice(0, 2).map(q => q.name); if (o.family !== 'equal') kids.push(P('Closest: ' + t.join(', then ') + '. Neighbours in this group are too alike to tell apart after a piano has drifted.')); }
+    if (may) kids.push(P('The sweep points this way without settling it. About 1 in 14 of these \u201cprobably\u201d answers was wrong on simulated pianos.'));
+    if (fam) { const t = o.temperaments.filter(q => L.famOf[q.id] === fam || (q.id === 'mean6' && fam === 'meantone')).slice(0, 2).map(q => q.name); if (fam !== 'equal') kids.push(P('Closest: ' + t.join(', then ') + '. Neighbours in this group are too alike to tell apart after a piano has drifted.')); }
     else kids.push(P(o.scatter > L.CFG.maxScatter ? 'The keys have drifted too unevenly (about ' + o.scatter.toFixed(0) + ' cents each) for any pattern to be trusted.' : o.ruledOut.length ? 'It wasn\u2019t ' + list(o.ruledOut) + '. What is left can\u2019t be separated: the keys have drifted about ' + o.scatter.toFixed(0) + ' cents each on their own.' : 'The keys have drifted about ' + o.scatter.toFixed(0) + ' cents each on their own, as much as the temperaments differ.'));
     kids.push(el('div', { class: 'fl' }, ...['equal', 'mild', 'strong', 'meantone', 'other'].map(f => el('div', { class: 'lrow' }, el('span', null, f === 'other' ? 'None of these' : L.FAM[f][0].toUpperCase() + L.FAM[f].slice(1)), el('i', null, el('b', { style: 'width:' + (100 * (o.families[f] || 0)).toFixed(1) + '%' })), el('span', null, Math.round(100 * (o.families[f] || 0)) + '%')))));
     kids.push(P(o.stretch === 'stretched' ? 'The octaves were stretched, as a tuner or a tuning app does it.' : o.stretch === 'none' ? 'The octaves were not stretched: it looks like a plain chromatic tuner, set to the same mathematical pitches on any piano.' : 'Can\u2019t tell whether the octaves were stretched.'));
     kids.push(P('The middle now sits ' + (Math.abs(o.level) < 0.5 ? 'at A440' : Math.abs(o.level).toFixed(0) + ' cents ' + (o.level < 0 ? 'flat' : 'sharp') + ' of A440 (' + o.now.toFixed(1) + ' Hz)') + '. Pianos drift by more than pitch standards differ, so the last A4 could have been anywhere from ' + Math.round(o.a4[0]) + ' to ' + Math.round(o.a4[1]) + ' Hz.'));
+    if (o.airSays) kids.push(P('The room is probably ' + o.airSays + ' now than when it was tuned: the notes just above the wound strings have gone ' + (o.airSays === 'wetter' ? 'sharp' : 'flat') + ' of the rest. An uneven pitch raise can leave the same shape.'));
     if (o.moved.length) kids.push(P('Out of line with their neighbours, so they moved on their own or were tuned another time: ' + o.moved.slice(0, 12).map(q => nn(q.n) + ' ' + fmtC(q.c)).join(', ') + (o.moved.length > 12 ? ' and ' + (o.moved.length - 12) + ' more' : '') + ' c.'));
     kids.push(el('div', { class: 'fl' }, el('span', { class: 'lbl' }, 'The sweep, less stretch and drift level'), el('div', { class: 'mplot' }, el('canvas', { class: 'fill', id: 'lPlot' }))));
-    kids.push(el('p', { class: 'note-s' }, o.keys + ' keys, before pass of ' + (o.visit ? fmtDate(o.visit.date) : '–') + '. It only speaks when it is over 90% sure. On simulated pianos it was right at least 96% of the time when it did; when the piano was tuned and by whom can\u2019t be read from pitch.'));
+    kids.push(el('p', { class: 'note-s' }, o.keys + ' keys, before pass of ' + (o.visit ? fmtDate(o.visit.date) : '–') + '. When it answers without \u201cprobably\u201d it was right 99% of the time on simulated pianos. When the piano was tuned and by whom can\u2019t be read from pitch.'));
     b.replaceChildren(...kids);
   }
   function drawLast() {
@@ -5906,6 +6039,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
   /* ---------------- What's new: builds newest first ---------------- */
   const NEWS = [
+    { v: '7.1', id: '', at: '2026-12-25T10:28:00Z', items: [
+      'Last tuning answers more often. It now has a second, less certain answer that starts with “Probably”, and it can say whether the room is wetter or drier than when the piano was tuned. The answers without “probably” are as reliable as before.',
+      'Methods, inharmonicity of one string: a new choice, “longer look at the top”, reads the saved clips from C6 up over a longer ring. Two strikes of one key then agree much more often. Nothing saved changes.',
+      '“Follow the readings” now also knows which keys you can skip on a sweep and which need a strike. Methods lists them.',
+      'The beat guides now hold with every curve on most pianos: where a curve would leave the thirds and sixths beating out of order, a few middle keys move, most by a fraction of a cent. The way the app starts out is not touched, so your targets are the same as in 7.0.',
+      'The built-in strike detector, the training recorder and your saved strikes are unchanged.'] },
     { v: '7.0', id: '', at: '2026-12-25T05:15:00Z', items: [
       'Methods, a button on Sweep and in Settings: eight ways to build the tuning curve, three ways to read inharmonicity over the keyboard, eleven unequal temperaments, five pitch raise methods and five tuning orders, each from a published source. Your targets stay as they were until you pick something else.',
       'Every method works from the same saved strikes. Switching changes no recording or reading, and needs no new sweep. Saved readings are shown against whatever targets you choose.',
